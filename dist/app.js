@@ -393,7 +393,9 @@ function installEditableMonthlyDayNotes(){
   const dayLabel=number=>{const p=period();return new Date(p.year,p.month,number).toLocaleDateString('id-ID',{day:'numeric',month:'short'});};
   const refreshFooter=()=>{
     const p=period(),prefix=`${p.room}-${p.year}-${p.month}-`,details=read(detailsKey),saved=read(notesKey),manual=saved[`${p.room}-${p.year}-${p.month}`]||[];
-    const automatic=Object.entries(details).filter(([key,value])=>key.startsWith(prefix)&&value?.note).sort((a,b)=>Number(a[0].split('-').pop())-Number(b[0].split('-').pop())).map(([key,value])=>`${dayLabel(Number(key.split('-').pop()))}: ${value.note}`);
+    // Alasan cuti/izin harus berada pada baris tanggalnya di formulir utama,
+    // bukan otomatis disalin sebagai catatan di bagian persetujuan.
+    const automatic=[];
     const cells=$$('#monthlyTemperature .monthly-approval .note-row td:nth-child(2)');
     cells.forEach((cell,index)=>{cell.contentEditable='true';cell.dataset.noteIndex=index;cell.textContent=manual[index]??automatic[index]??'';});
   };
@@ -408,6 +410,16 @@ function installEditableMonthlyDayNotes(){
       row.classList.toggle('holiday-row',kind==='holiday');
       row.classList.toggle('weekend',weekend&&kind!=='leave'&&kind!=='holiday');
       row.title=value?.note?`${kind==='leave'?'Cuti / Izin':'Libur'}: ${value.note}`:'';
+      const normalCell=row.cells?.[6],abnormalCell=row.cells?.[7];
+      if(normalCell&&abnormalCell){
+        if(value?.note){
+          normalCell.textContent='';
+          abnormalCell.textContent=value.note;
+        }else{
+          normalCell.textContent='';
+          abnormalCell.textContent='';
+        }
+      }
     });
     refreshFooter();
   };
@@ -451,6 +463,8 @@ function installMonochromePrinting(){
     popup.document.write=(...parts)=>{
       const printStyle='<style>@media print{*{color:#000!important;text-shadow:none!important;box-shadow:none!important}html,body,table,thead,tbody,tr,th,td,.weekend td,.holiday-row td,.leave-row td{background:#fff!important;background-image:none!important}th{font-weight:700!important;border-color:#000!important}table,th,td{border-color:#000!important}img{filter:grayscale(100%) contrast(180%)!important}.status,.badge{border-color:#000!important;background:#fff!important}.attendance-weekend td,.attendance-public-holiday td{color:#000!important;background:#ff1f1f!important}.attendance-leave td{background:#fff200!important}}</style>';
       let html=parts.join('');
+      // The temperature form deliberately uses editable status colours.
+      if(html.includes('data-allow-print-colors'))return write(html);
       html=html.includes('</head>')?html.replace('</head>',printStyle+'</head>'):printStyle+html;
       return write(html);
     };
@@ -778,6 +792,33 @@ function installStableServerModule(){
     queued=true;
     requestAnimationFrame(normalize);
   }).observe(section,{childList:true,subtree:true});
+
+  installMonthlyTemperaturePrintControls();
+}
+
+/* Saved colour controls for the monthly temperature sheet and its printout. */
+function installMonthlyTemperaturePrintControls(){
+  const controls=$('#monthlyPeriodControls');
+  if(!controls){setTimeout(installMonthlyTemperaturePrintControls,0);return}
+  if($('#monthlyTemperaturePrintColors'))return;
+  const key='ops-monthly-temperature-print-colors';
+  const defaults={header:'#e9eef5',weekend:'#ff2020',leave:'#fff200',footer:'#ffffff'};
+  let saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+  const colors={...defaults,...saved};
+  controls.insertAdjacentHTML('beforeend',`<fieldset id="monthlyTemperaturePrintColors" style="display:inline-flex;align-items:center;gap:8px;margin:0;border:0;padding:0"><legend style="position:absolute;inline-size:1px;block-size:1px;overflow:hidden">Warna tabel cetak suhu</legend><label style="display:inline-flex;align-items:center;gap:4px">Header <input type="color" data-monthly-print-color="header" value="${colors.header}"></label><label style="display:inline-flex;align-items:center;gap:4px">Tanggal merah <input type="color" data-monthly-print-color="weekend" value="${colors.weekend}"></label><label style="display:inline-flex;align-items:center;gap:4px">Cuti / izin <input type="color" data-monthly-print-color="leave" value="${colors.leave}"></label><label style="display:inline-flex;align-items:center;gap:4px">Catatan <input type="color" data-monthly-print-color="footer" value="${colors.footer}"></label></fieldset>`);
+  controls.querySelectorAll('[data-monthly-print-color]').forEach(input=>input.addEventListener('input',()=>{
+    const next={...defaults};
+    controls.querySelectorAll('[data-monthly-print-color]').forEach(field=>next[field.dataset.monthlyPrintColor]=field.value);
+    localStorage.setItem(key,JSON.stringify(next));
+  }));
+}
+
+function monthlyTemperaturePrintColors(){
+  const defaults={header:'#e9eef5',weekend:'#ff2020',leave:'#fff200',footer:'#ffffff'};
+  try{
+    const saved=JSON.parse(localStorage.getItem('ops-monthly-temperature-print-colors')||'{}');
+    return Object.fromEntries(Object.entries({...defaults,...saved}).map(([name,value])=>[name,/^#[0-9a-f]{6}$/i.test(value)?value:defaults[name]]));
+  }catch{return defaults}
 }
 
 function openStableMonthlyTemperaturePrint(){
@@ -786,15 +827,33 @@ function openStableMonthlyTemperaturePrint(){
   copy.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'));
   const year=Number($('#monthlyYear')?.value||2026),month=Number($('#monthlyMonth')?.value||10);
   const room=$('#monthlyRoom')?.value||'Lantai 5';
+  const details=(()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-day-details')||'{}')}catch{return{}}})();
   copy.querySelectorAll('tr[data-day]').forEach(row=>{
+    const day=Number(row.dataset.day),detail=details[`${room}-${year}-${month}-${day}`];
     const date=new Date(year,month,Number(row.dataset.day));
     if([0,6].includes(date.getDay())&&!row.classList.contains('leave-row'))row.classList.add('weekend');
+    // Put the editable reason directly in the table's Keterangan field.
+    if(detail?.note&&row.cells?.[7]){
+      row.cells[6].textContent='';
+      row.cells[7].textContent=detail.note;
+      row.cells[7].title=detail.note;
+    }
   });
+  const reasons=Object.values(details).map(detail=>detail?.note).filter(Boolean);
+  copy.querySelectorAll('.monthly-approval .note-row td:nth-child(2)').forEach(cell=>{
+    if(reasons.some(reason=>cell.textContent.includes(reason)))cell.textContent='';
+  });
+  const printTable=copy.querySelector('.monthly-table');
+  if(printTable){
+    printTable.querySelector('colgroup')?.remove();
+    printTable.insertAdjacentHTML('afterbegin','<colgroup><col style="width:5%"><col style="width:11%"><col style="width:27%"><col style="width:7%"><col style="width:13%"><col style="width:10%"><col style="width:9%"><col style="width:9%"><col style="width:9%"></colgroup>');
+  }
   const win=open('','_blank');
   if(!win)return toast('Izinkan pop-up browser untuk mencetak.');
   const table=copy.querySelector('.monthly-table-wrap')?.innerHTML||'';
   const approval=copy.querySelector('.monthly-approval')?.outerHTML||'';
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pengecekan Bulanan Suhu Ruang Server</title><style>@page{size:A4 portrait;margin:14mm 12mm 10mm}html,body{width:186mm;max-height:265mm;margin:0;overflow:hidden}*{box-sizing:border-box}body{padding-top:3mm;font:6.1pt Arial,sans-serif;color:#000}.monthly-table,.monthly-approval{width:100%;border-collapse:collapse;table-layout:fixed}.monthly-table th,.monthly-table td,.monthly-approval th,.monthly-approval td{border:1px solid #000;padding:.36mm .42mm;text-align:center;vertical-align:middle;line-height:1}.monthly-table th{height:5.15mm;background:#eee;font-size:6pt;font-weight:700}.monthly-table th small{font-size:5pt}.monthly-table td{height:4.15mm;font-size:5.9pt;white-space:nowrap}.monthly-table th:nth-child(3),.monthly-table td:nth-child(3){font-size:5.4pt}.weekend td,.holiday-row td{background:#ff2020!important;color:#000!important}.leave-row td{background:#fff200!important;color:#000!important}.monthly-approval{font-size:5.9pt;margin-top:1.7mm}.monthly-approval th,.monthly-approval td{padding:.38mm}.monthly-approval .note-row td{height:4.15mm}.monthly-approval td:nth-child(2){text-align:left}.monthly-signature-space{display:block;height:3.8mm}.monthly-signature,.monthly-table img.paraf-img,.monthly-table img.shared-signature{display:block;max-width:9mm!important;max-height:3.8mm!important;width:auto!important;height:auto!important;object-fit:contain;margin:auto}h2{text-align:center;font-size:10.8pt;margin:0 0 1.8mm;white-space:nowrap}.monthly-legend{display:flex;justify-content:center;gap:14px;margin:0 0 1.8mm;font-size:5.9pt}.monthly-legend i{display:inline-block;width:7px;height:7px;border:1px solid #000}.weekend-key{background:#ff2020}.leave-key{background:#fff200}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.monthly-table tr,.monthly-approval tr{break-inside:avoid;page-break-inside:avoid}}</style></head><body><h2>Pengecekan Bulanan Suhu Ruang Server (${esc(room)})</h2><div class="monthly-legend"><span><i class="weekend-key"></i> Sabtu, Minggu, dan hari libur</span><span><i class="leave-key"></i> Cuti / Izin</span></div>${table}${approval}</body></html>`);
+  const colors=monthlyTemperaturePrintColors();
+  win.document.write(`<!doctype html><html data-allow-print-colors><head><meta charset="utf-8"><title>Pengecekan Bulanan Suhu Ruang Server</title><style>@page{size:A4 portrait;margin:9mm 12mm 9mm}html,body{width:186mm;height:279mm;margin:0;overflow:hidden}*{box-sizing:border-box;color:#000!important}body{padding-top:1.5mm;font:7.15pt Arial,sans-serif;color:#000}.monthly-table,.monthly-approval{width:100%;border-collapse:collapse;table-layout:fixed}.monthly-table col:nth-child(1){width:5%}.monthly-table col:nth-child(2){width:11%}.monthly-table col:nth-child(3){width:27%}.monthly-table col:nth-child(4){width:7%}.monthly-table col:nth-child(5){width:13%}.monthly-table col:nth-child(6){width:10%}.monthly-table col:nth-child(7),.monthly-table col:nth-child(8){width:9%}.monthly-table col:nth-child(9){width:9%}.monthly-table th,.monthly-table td,.monthly-approval th,.monthly-approval td{border:1px solid #000;padding:.52mm .58mm;text-align:center;vertical-align:middle;line-height:1.08}.monthly-table th{height:6.2mm;background:${colors.header}!important;font-size:7.1pt;font-weight:700}.monthly-table th small{font-size:5.75pt}.monthly-table td{height:5.15mm;font-size:7pt;white-space:nowrap}.monthly-table th:nth-child(3),.monthly-table td:nth-child(3){font-size:6.45pt}.monthly-table td:nth-child(8){white-space:normal;font-size:6.4pt;overflow-wrap:anywhere}.weekend td,.holiday-row td{background:${colors.weekend}!important}.leave-row td{background:${colors.leave}!important}.monthly-approval{font-size:6.8pt;margin-top:2mm}.monthly-approval th{background:${colors.header}!important}.monthly-approval th,.monthly-approval td{padding:.52mm}.monthly-approval .note-row td{height:5.15mm;background:${colors.footer}!important}.monthly-approval td:nth-child(2){text-align:left}.monthly-signature-space{display:block;height:5mm}.monthly-signature,.monthly-table img.paraf-img,.monthly-table img.shared-signature{display:block;max-width:11mm!important;max-height:5mm!important;width:auto!important;height:auto!important;object-fit:contain;margin:auto}h2{text-align:center;font-size:12.3pt;margin:0 0 2mm;white-space:nowrap}.monthly-legend{display:flex;justify-content:center;gap:15px;margin:0 0 2mm;font-size:6.8pt}.monthly-legend i{display:inline-block;width:8px;height:8px;border:1px solid #000}.weekend-key{background:${colors.weekend}!important}.leave-key{background:${colors.leave}!important}@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}.monthly-table tr,.monthly-approval tr{break-inside:avoid;page-break-inside:avoid}}</style></head><body><h2>Pengecekan Bulanan Suhu Ruang Server (${esc(room)})</h2><div class="monthly-legend"><span><i class="weekend-key"></i> Sabtu, Minggu, dan hari libur</span><span><i class="leave-key"></i> Cuti / Izin</span></div>${table}${approval}</body></html>`);
   win.document.close();
   win.onafterprint=()=>setTimeout(()=>win.close(),120);
   setTimeout(()=>win.print(),250);
