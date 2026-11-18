@@ -1481,17 +1481,21 @@ queueMicrotask(installEditableReimbursementLetter);
 /* Google Sheets sync for monthly temperature records. The spreadsheet owner
    deploys google-apps-script/suhu-server-sync.gs once, then enters its /exec URL. */
 function installGoogleSheetsTemperatureSync(){
-  const controls=$('#monthlyPeriodControls');
-  if(!controls||$('#googleSheetsTemperatureSync')){if(!controls)setTimeout(installGoogleSheetsTemperatureSync,0);return;}
-  const key='ops-google-sheets-temperature-sync',sheetId='12VgVbDoxkJFPeC7c-yIjQszQhqqhfJNAqG-7Nf7AjpI';
+  const host=$('#server');
+  if(!host||$('#googleSheetsTemperatureSync')){if(!host)setTimeout(installGoogleSheetsTemperatureSync,0);return;}
+  const key='ops-google-sheets-temperature-sync',sheetId='12VgVbDoxkJFPeC7c-yIjQszQhqqhfJNAqG-7Nf7AjpI',currentEndpoint='https://script.google.com/macros/s/AKfycbyTjnlGNbY6Xf5ZU_PjRZtU6Wnqh3SgwWr80lzFbkbrCC7wDoN_T5wP78xNIZdBsAQ6/exec';
   const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
   const stored=read();
+  // Deployment awal hanya membaca sheet percobaan tiga baris. Ganti otomatis
+  // hanya URL lama yang diketahui agar koneksi riwayat tab bulanan dipakai.
+  if(!stored.endpoint||stored.endpoint.includes('AKfycbwdrWE97QcRVfuTtbMoXnV137Ffnfr-DG-IBgd_NvXpoMSpvBmDxBBY9SuBTCZ69X5g'))stored.endpoint=currentEndpoint;
   // Versi awal memulai tarik 30 detik sekali, padahal spreadsheet besar dapat
   // membutuhkan lebih lama. Matikan sekali saat migrasi; pengguna tetap dapat
   // mengaktifkannya kembali secara sadar setelah impor manual berhasil.
   if(!stored.syncThrottleV2){stored.auto=false;stored.syncThrottleV2=true;localStorage.setItem(key,JSON.stringify(stored));}
   const saved={auto:false,...stored};
-  controls.insertAdjacentHTML('afterend',`<details id="googleSheetsTemperatureSync" class="panel" style="margin:12px 0"><summary><b>Sinkronisasi Google Sheets — Suhu Server</b></summary><p style="margin:8px 0;color:#51627d">Membaca seluruh tab bulanan yang sudah ada di spreadsheet, termasuk data suhu, kelembaban, dan izin/cuti. Impor pertama dapat memerlukan hingga 90 detik karena seluruh riwayat dibaca.</p><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end"><label style="display:grid;gap:4px;min-width:360px">URL Web App Apps Script<input id="googleSheetsEndpoint" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(saved.endpoint||'')}"></label><label style="display:grid;gap:4px;min-width:220px">Token rahasia<input id="googleSheetsToken" type="password" autocomplete="off" value="${esc(saved.token||'')}"></label><label style="display:flex;gap:6px;align-items:center;padding:9px 0"><input id="googleSheetsAuto" type="checkbox" ${saved.auto?'checked':''}> Otomatis / 2 menit</label><button type="button" class="outline" id="googleSheetsSave">Simpan koneksi</button><button type="button" class="primary" id="googleSheetsSyncNow">Tarik semua data sekarang</button></div><small id="googleSheetsSyncStatus" style="display:block;margin-top:8px;color:#51627d">Spreadsheet: ${sheetId}</small></details>`);
+  const anchor=host.querySelector('#serverActionPanel')||host.querySelector('.server-action-panel')||host.querySelector('.section-title')||host.firstElementChild;
+  anchor.insertAdjacentHTML('afterend',`<details id="googleSheetsTemperatureSync" class="panel" style="margin:12px 0"><summary><b>Sinkronisasi Google Sheets — Suhu Server</b></summary><p style="margin:8px 0;color:#51627d">Membaca seluruh tab bulanan yang sudah ada di spreadsheet, termasuk data suhu, kelembaban, dan izin/cuti. Impor pertama dapat memerlukan hingga 90 detik karena seluruh riwayat dibaca.</p><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end"><label style="display:grid;gap:4px;min-width:360px">URL Web App Apps Script<input id="googleSheetsEndpoint" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(saved.endpoint||'')}"></label><label style="display:grid;gap:4px;min-width:220px">Token rahasia<input id="googleSheetsToken" type="password" autocomplete="off" value="${esc(saved.token||'')}"></label><label style="display:flex;gap:6px;align-items:center;padding:9px 0"><input id="googleSheetsAuto" type="checkbox" ${saved.auto?'checked':''}> Otomatis / 2 menit</label><button type="button" class="outline" id="googleSheetsSave">Simpan koneksi</button><button type="button" class="primary" id="googleSheetsSyncNow">Tarik semua data sekarang</button></div><small id="googleSheetsSyncStatus" style="display:block;margin-top:8px;color:#51627d">Target: seluruh tab bulanan pada spreadsheet ${sheetId}</small></details>`);
   const endpoint=()=>$('#googleSheetsEndpoint').value.trim().replace(/\/$/,'');
   const config=()=>({endpoint:endpoint(),token:$('#googleSheetsToken').value.trim(),auto:$('#googleSheetsAuto').checked});
   const status=text=>{const node=$('#googleSheetsSyncStatus');if(node)node.textContent=text;};
