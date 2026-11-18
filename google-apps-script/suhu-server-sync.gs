@@ -1,6 +1,10 @@
 /**
  * Sinkronisasi OPS Report <-> Google Sheets.
  *
+ * Sumber data: seluruh tab bulanan dengan judul A1 "Pengecekan Bulanan Suhu
+ * Ruang Server (...)". Data dibaca dari baris 4, kolom A:I, sehingga format
+ * dan data yang sudah ada di spreadsheet tetap digunakan.
+ *
  * 1. Buka spreadsheet yang akan digunakan, lalu Extensions > Apps Script.
  * 2. Ganti seluruh isi Code.gs dengan file ini.
  * 3. Ubah SHARED_TOKEN menjadi kata sandi panjang milik Anda.
@@ -9,9 +13,7 @@
  * 5. Masukkan URL dan token tersebut pada menu "Sinkronisasi Google Sheets"
  *    di OPS Report.
  */
-const SHEET_NAME = 'Suhu Server';
 const SHARED_TOKEN = 'GANTI_DENGAN_TOKEN_RAHASIA_YANG_PANJANG';
-const HEADERS = ['Tanggal','Ruang','Jam','Suhu','Kelembaban','Status','Paraf'];
 
 function doGet(e) {
   assertToken_(e.parameter.token);
@@ -26,40 +28,62 @@ function doPost(e) {
   return output_({ok:true, ...result, updatedAt:new Date().toISOString()});
 }
 
-function sheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
-  if (sheet.getLastRow() === 0) sheet.appendRow(HEADERS);
-  if (sheet.getRange(1,1,1,HEADERS.length).getValues()[0].join('|') !== HEADERS.join('|')) {
-    sheet.getRange(1,1,1,HEADERS.length).setValues([HEADERS]);
-  }
-  sheet.setFrozenRows(1);
-  return sheet;
-}
-
 function readRows_() {
-  const sheet = sheet_();
-  if (sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2,1,sheet.getLastRow()-1,HEADERS.length).getValues()
-    .filter(row => row[0] && row[1])
-    .map(row => ({date:formatDate_(row[0]), room:String(row[1]), time:String(row[2]||''), temperature:String(row[3]||''), humidity:String(row[4]||''), status:String(row[5]||'Normal'), paraf:String(row[6]||'')}));
+  return monthlySheets_().flatMap(sheet => {
+    const last = sheet.getLastRow();
+    if (last < 4) return [];
+    const display = sheet.getRange(4,1,last-3,9).getDisplayValues();
+    const room = roomName_(sheet.getRange('A1').getDisplayValue());
+    return display.filter(row => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(row[1])).map(row => {
+      const reason = String(row[3] || '').trim();
+      const leave = reason && !row[4] && !row[5] && /izin|cuti/i.test(reason);
+      return {date:formatDate_(row[1]),room,time:leave?'':String(row[3]||''),temperature:leave?'':String(row[4]||''),humidity:leave?'':String(row[5]||''),status:leave?reason:(String(row[6]||'').trim()||'Normal'),paraf:String(row[8]||''),sheet:sheet.getName()};
+    });
+  });
 }
 
 function upsertRows_(rows) {
-  const sheet = sheet_();
-  const current = readRows_();
-  const index = new Map(current.map((row, i) => [`${row.date}|${row.room}`, i + 2]));
-  let written = 0;
+  let written = 0, skipped = 0;
   rows.forEach(row => {
     if (!row || !row.date || !row.room) return;
-    const values = [[String(row.date),String(row.room),String(row.time||''),String(row.temperature||''),String(row.humidity||''),String(row.status||'Normal'),String(row.paraf||'')]];
-    const found = index.get(`${row.date}|${row.room}`);
-    if (found) sheet.getRange(found,1,1,HEADERS.length).setValues(values);
-    else sheet.getRange(sheet.getLastRow()+1,1,1,HEADERS.length).setValues(values);
+    const target = findMonthlyRow_(row.date,row.room);
+    if (!target) { skipped++; return; }
+    const {sheet,rowIndex} = target, leave = /izin|cuti/i.test(String(row.status||''));
+    const dataRange = sheet.getRange(rowIndex,4,1,3);
+    dataRange.breakApart();
+    if (leave) {
+      dataRange.merge().setValue(String(row.status));
+      sheet.getRange(rowIndex,1,1,9).setBackground('#fff200');
+      sheet.getRange(rowIndex,7,1,2).clearContent();
+    } else {
+      dataRange.setValues([[String(row.time||''),String(row.temperature||''),String(row.humidity||'')]]);
+      sheet.getRange(rowIndex,7).setValue(String(row.status||'Normal'));
+      sheet.getRange(rowIndex,8).clearContent();
+    }
     written++;
   });
-  sheet.autoResizeColumns(1, HEADERS.length);
-  return {written};
+  return {written, skipped};
+}
+
+function monthlySheets_() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(sheet =>
+    /^Pengecekan Bulanan Suhu Ruang Server/i.test(sheet.getRange('A1').getDisplayValue()));
+}
+
+function roomName_(title) {
+  const match = String(title||'').match(/\(([^)]+)\)/);
+  return (match ? match[1] : 'Lantai 5').replace(/\s*-\s*/g,' ').trim();
+}
+
+function findMonthlyRow_(date, room) {
+  return monthlySheets_().map(sheet => {
+    if (roomName_(sheet.getRange('A1').getDisplayValue()) !== String(room).trim()) return null;
+    const last = sheet.getLastRow();
+    if (last < 4) return null;
+    const dates = sheet.getRange(4,2,last-3,1).getDisplayValues().flat();
+    const found = dates.findIndex(value => formatDate_(value) === formatDate_(date));
+    return found < 0 ? null : {sheet,rowIndex:found+4};
+  }).find(Boolean);
 }
 
 function formatDate_(value) {

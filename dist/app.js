@@ -1486,7 +1486,7 @@ function installGoogleSheetsTemperatureSync(){
   const key='ops-google-sheets-temperature-sync',sheetId='12VgVbDoxkJFPeC7c-yIjQszQhqqhfJNAqG-7Nf7AjpI';
   const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
   const saved={auto:true,...read()};
-  controls.insertAdjacentHTML('afterend',`<details id="googleSheetsTemperatureSync" class="panel" style="margin:12px 0"><summary><b>Sinkronisasi Google Sheets — Suhu Server</b></summary><p style="margin:8px 0;color:#51627d">Dua arah: aplikasi menarik perubahan dari spreadsheet dan mengirim pencatatan suhu dari aplikasi.</p><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end"><label style="display:grid;gap:4px;min-width:360px">URL Web App Apps Script<input id="googleSheetsEndpoint" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(saved.endpoint||'')}"></label><label style="display:grid;gap:4px;min-width:220px">Token rahasia<input id="googleSheetsToken" type="password" autocomplete="off" value="${esc(saved.token||'')}"></label><label style="display:flex;gap:6px;align-items:center;padding:9px 0"><input id="googleSheetsAuto" type="checkbox" ${saved.auto?'checked':''}> Otomatis / 30 detik</label><button type="button" class="outline" id="googleSheetsSave">Simpan koneksi</button><button type="button" class="primary" id="googleSheetsSyncNow">Sinkronkan sekarang</button></div><small id="googleSheetsSyncStatus" style="display:block;margin-top:8px;color:#51627d">Spreadsheet: ${sheetId}</small></details>`);
+  controls.insertAdjacentHTML('afterend',`<details id="googleSheetsTemperatureSync" class="panel" style="margin:12px 0"><summary><b>Sinkronisasi Google Sheets — Suhu Server</b></summary><p style="margin:8px 0;color:#51627d">Membaca seluruh tab bulanan yang sudah ada di spreadsheet, termasuk data suhu, kelembaban, dan izin/cuti. Perubahan dari formulir OPS Report tetap dikirim kembali ke baris tanggal yang sama.</p><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end"><label style="display:grid;gap:4px;min-width:360px">URL Web App Apps Script<input id="googleSheetsEndpoint" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(saved.endpoint||'')}"></label><label style="display:grid;gap:4px;min-width:220px">Token rahasia<input id="googleSheetsToken" type="password" autocomplete="off" value="${esc(saved.token||'')}"></label><label style="display:flex;gap:6px;align-items:center;padding:9px 0"><input id="googleSheetsAuto" type="checkbox" ${saved.auto?'checked':''}> Otomatis / 30 detik</label><button type="button" class="outline" id="googleSheetsSave">Simpan koneksi</button><button type="button" class="primary" id="googleSheetsSyncNow">Tarik semua data sekarang</button></div><small id="googleSheetsSyncStatus" style="display:block;margin-top:8px;color:#51627d">Spreadsheet: ${sheetId}</small></details>`);
   const endpoint=()=>$('#googleSheetsEndpoint').value.trim().replace(/\/$/,'');
   const config=()=>({endpoint:endpoint(),token:$('#googleSheetsToken').value.trim(),auto:$('#googleSheetsAuto').checked});
   const status=text=>{const node=$('#googleSheetsSyncStatus');if(node)node.textContent=text;};
@@ -1504,10 +1504,15 @@ function installGoogleSheetsTemperatureSync(){
     const c=config();if(!c.endpoint||!c.token)return false;
     status('Mengambil data dari Google Sheets…');
     const result=await jsonp({token:c.token});if(!result?.ok)throw new Error(result?.error||'Respons Google Sheets tidak valid.');
-    const incoming=(result.rows||[]).filter(row=>row?.date&&row?.room).map(row=>[date(row.date),row.room,String(row.time||''),unit(row.temperature,'°C'),unit(row.humidity,'%'),row.status||'Normal',String(row.paraf||'')]);
+    const sourceRows=(result.rows||[]).filter(row=>row?.date&&row?.room);
+    const current=new Map(data.server.map(row=>[`${date(row[0])}|${row[1]}`,row]));
+    const incoming=sourceRows.map(row=>{const prior=current.get(`${date(row.date)}|${row.room}`);return [date(row.date),row.room,String(row.time||''),unit(row.temperature,'°C'),unit(row.humidity,'%'),row.status||'Normal',String(row.paraf||prior?.[6]||'')];});
     const keys=new Set(incoming.map(row=>`${row[0]}|${row[1]}`));
     data.server=data.server.filter(row=>!keys.has(`${date(row[0])}|${row[1]}`));data.server.push(...incoming);
-    persist();render();status(`Data ditarik: ${incoming.length} baris • ${new Date().toLocaleTimeString('id-ID')}`);return true;
+    const details=(()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-day-details')||'{}')}catch{return{}}})();
+    sourceRows.forEach(row=>{const match=date(row.date).match(/^(\d{2})\/(\d{2})\/(\d{4})$/),reason=String(row.status||'').trim();if(!match||!/izin|cuti/i.test(reason))return;const [,day,month,year]=match;details[`${row.room}-${year}-${Number(month)-1}-${Number(day)}`]={kind:'leave',note:reason};});
+    localStorage.setItem('ops-monthly-day-details',JSON.stringify(details));
+    persist();render();$('#monthlyMonth')?.dispatchEvent(new Event('change'));status(`Data spreadsheet dimuat: ${incoming.length} baris • ${new Date().toLocaleTimeString('id-ID')}`);return true;
   };
   const push=async()=>{
     const c=config();if(!c.endpoint||!c.token)return false;
@@ -1519,7 +1524,7 @@ function installGoogleSheetsTemperatureSync(){
   };
   const save=()=>{const value=config();localStorage.setItem(key,JSON.stringify(value));status(value.endpoint?'Koneksi tersimpan.':'Masukkan URL Web App terlebih dahulu.');return value;};
   $('#googleSheetsSave').onclick=save;
-  $('#googleSheetsSyncNow').onclick=async()=>{try{save();await push();await pull();toast('Suhu server tersinkron dengan Google Sheets.')}catch(error){status(`Gagal sinkron: ${error.message}`);toast('Sinkronisasi Google Sheets gagal. Periksa URL, token, dan deployment.')}};
+  $('#googleSheetsSyncNow').onclick=async()=>{try{save();await pull();toast('Seluruh data suhu dari Google Sheets sudah dimuat.')}catch(error){status(`Gagal sinkron: ${error.message}`);toast('Sinkronisasi Google Sheets gagal. Periksa URL, token, dan deployment.')}};
   document.addEventListener('click',event=>{if(!event.target.closest('#saveEntry')||$('#modal')?.dataset.module!=='server')return;setTimeout(()=>{if(config().auto)push().catch(error=>status(`Kirim otomatis gagal: ${error.message}`));},250);},true);
   const syncLater=()=>{if(document.visibilityState==='visible'&&config().auto)pull().catch(error=>status(`Tarik otomatis gagal: ${error.message}`));};
   document.addEventListener('visibilitychange',syncLater);setInterval(syncLater,30000);setTimeout(syncLater,600);
