@@ -32,12 +32,14 @@ function readRows_() {
   return monthlySheets_().flatMap(sheet => {
     const last = sheet.getLastRow();
     if (last < 4) return [];
-    const display = sheet.getRange(4,1,last-3,9).getDisplayValues();
+    const range = sheet.getRange(4,1,last-3,9);
+    const display = range.getDisplayValues();
+    const values = range.getValues();
     const room = roomName_(sheet.getRange('A1').getDisplayValue());
-    return display.filter(row => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(row[1])).map(row => {
+    return display.map((row,index) => ({row,index})).filter(({row}) => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(row[1])).map(({row,index}) => {
       const reason = String(row[3] || '').trim();
       const leave = reason && !row[4] && !row[5] && /izin|cuti/i.test(reason);
-      return {date:formatDate_(row[1]),room,time:leave?'':String(row[3]||''),temperature:leave?'':String(row[4]||''),humidity:leave?'':String(row[5]||''),status:leave?reason:(String(row[6]||'').trim()||'Normal'),paraf:String(row[8]||''),sheet:sheet.getName()};
+      return {date:formatDate_(values[index][1] || row[1],sheet.getName()),room,time:leave?'':String(row[3]||''),temperature:leave?'':String(row[4]||''),humidity:leave?'':String(row[5]||''),status:leave?reason:(String(row[6]||'').trim()||'Normal'),paraf:String(row[8]||''),sheet:sheet.getName()};
     });
   });
 }
@@ -80,14 +82,30 @@ function findMonthlyRow_(date, room) {
     if (roomName_(sheet.getRange('A1').getDisplayValue()) !== String(room).trim()) return null;
     const last = sheet.getLastRow();
     if (last < 4) return null;
-    const dates = sheet.getRange(4,2,last-3,1).getDisplayValues().flat();
-    const found = dates.findIndex(value => formatDate_(value) === formatDate_(date));
+    const dateRange = sheet.getRange(4,2,last-3,1);
+    const displays = dateRange.getDisplayValues().flat();
+    const values = dateRange.getValues().flat();
+    const found = displays.findIndex((value,index) => formatDate_(values[index] || value,sheet.getName()) === formatDate_(date));
     return found < 0 ? null : {sheet,rowIndex:found+4};
   }).find(Boolean);
 }
 
-function formatDate_(value) {
-  return value instanceof Date ? Utilities.formatDate(value, Session.getScriptTimeZone(), 'dd/MM/yyyy') : String(value);
+function formatDate_(value, sheetName) {
+  if (value instanceof Date) return Utilities.formatDate(value, Session.getScriptTimeZone(), 'dd/MM/yyyy');
+  const text = String(value||'').trim();
+  const match = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return text;
+  let [,first,second,year] = match;
+  const expectedMonth = monthFromSheet_(sheetName);
+  // Tab lama dapat memakai MM/DD/YYYY; gunakan bulan tab sebagai penentu bila ambigu.
+  if (Number(first) > 12 || (expectedMonth && Number(second) === expectedMonth)) return `${first.padStart(2,'0')}/${second.padStart(2,'0')}/${year}`;
+  if (Number(second) > 12 || (expectedMonth && Number(first) === expectedMonth)) return `${second.padStart(2,'0')}/${first.padStart(2,'0')}/${year}`;
+  return `${first.padStart(2,'0')}/${second.padStart(2,'0')}/${year}`;
+}
+
+function monthFromSheet_(sheetName) {
+  const key = String(sheetName||'').toLowerCase().replace(/[^a-z]/g,'').slice(0,3);
+  return {jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,aug:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12}[key] || 0;
 }
 
 function assertToken_(token) {

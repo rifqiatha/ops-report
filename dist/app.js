@@ -1512,7 +1512,13 @@ function installGoogleSheetsTemperatureSync(){
     const details=(()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-day-details')||'{}')}catch{return{}}})();
     sourceRows.forEach(row=>{const match=date(row.date).match(/^(\d{2})\/(\d{2})\/(\d{4})$/),reason=String(row.status||'').trim();if(!match||!/izin|cuti/i.test(reason))return;const [,day,month,year]=match;details[`${row.room}-${year}-${Number(month)-1}-${Number(day)}`]={kind:'leave',note:reason};});
     localStorage.setItem('ops-monthly-day-details',JSON.stringify(details));
-    persist();render();$('#monthlyMonth')?.dispatchEvent(new Event('change'));status(`Data spreadsheet dimuat: ${incoming.length} baris • ${new Date().toLocaleTimeString('id-ID')}`);return true;
+    persist();render();
+    const periods=sourceRows.map(row=>date(row.date).match(/^(\d{2})\/(\d{2})\/(\d{4})$/)).filter(Boolean).map(match=>({day:Number(match[1]),month:Number(match[2])-1,year:Number(match[3])})).filter(value=>value.month>=0&&value.month<12);
+    const years=[...new Set(periods.map(value=>value.year))].sort((a,b)=>a-b),yearSelect=$('#monthlyYear'),monthSelect=$('#monthlyMonth'),roomSelect=$('#monthlyRoom');
+    if(yearSelect)years.forEach(year=>{if(![...yearSelect.options].some(option=>Number(option.value)===year))yearSelect.insertAdjacentHTML('beforeend',`<option value="${year}">${year}</option>`)});
+    const latest=periods.sort((a,b)=>b.year-a.year||b.month-a.month||b.day-a.day)[0],latestRoom=sourceRows.find(row=>{const parsed=date(row.date).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return latest&&parsed&&Number(parsed[1])===latest.day&&Number(parsed[2])-1===latest.month&&Number(parsed[3])===latest.year;})?.room;
+    if(latest){if(yearSelect)yearSelect.value=String(latest.year);if(monthSelect)monthSelect.value=String(latest.month);if(roomSelect&&latestRoom)roomSelect.value=latestRoom;}
+    $('#monthlyMonth')?.dispatchEvent(new Event('change'));status(`Data spreadsheet dimuat: ${incoming.length} baris dari ${new Set(sourceRows.map(row=>row.sheet||'tab bulanan')).size} tab • ${new Date().toLocaleTimeString('id-ID')}`);return true;
   };
   const push=async()=>{
     const c=config();if(!c.endpoint||!c.token)return false;
