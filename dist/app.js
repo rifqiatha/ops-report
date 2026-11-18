@@ -805,10 +805,20 @@ function installMonthlyTemperaturePrintControls(){
   const defaults={header:'#e9eef5',weekend:'#ff2020',leave:'#fff200',footer:'#ffffff'};
   let saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
   const colors={...defaults,...saved};
+  const preview=next=>{
+    const sheet=$('#monthlyTemperature');if(!sheet)return;
+    sheet.style.setProperty('--temperature-print-header',next.header);
+    sheet.style.setProperty('--temperature-print-weekend',next.weekend);
+    sheet.style.setProperty('--temperature-print-leave',next.leave);
+    sheet.style.setProperty('--temperature-print-footer',next.footer);
+  };
+  if(!$('#monthlyTemperaturePrintPreview'))document.head.insertAdjacentHTML('beforeend','<style id="monthlyTemperaturePrintPreview">#monthlyTemperature .monthly-table th{background:var(--temperature-print-header,#e9eef5)!important}#monthlyTemperature .monthly-table tr.weekend td,#monthlyTemperature .monthly-table tr.holiday-row td{background:var(--temperature-print-weekend,#ff2020)!important;color:#000!important}#monthlyTemperature .monthly-table tr.leave-row td{background:var(--temperature-print-leave,#fff200)!important;color:#000!important}#monthlyTemperature .monthly-approval th{background:var(--temperature-print-header,#e9eef5)!important}#monthlyTemperature .monthly-approval .note-row td{background:var(--temperature-print-footer,#fff)!important}</style>');
+  preview(colors);
   controls.insertAdjacentHTML('beforeend',`<fieldset id="monthlyTemperaturePrintColors" style="display:inline-flex;align-items:center;gap:8px;margin:0;border:0;padding:0"><legend style="position:absolute;inline-size:1px;block-size:1px;overflow:hidden">Warna tabel cetak suhu</legend><label style="display:inline-flex;align-items:center;gap:4px">Header <input type="color" data-monthly-print-color="header" value="${colors.header}"></label><label style="display:inline-flex;align-items:center;gap:4px">Tanggal merah <input type="color" data-monthly-print-color="weekend" value="${colors.weekend}"></label><label style="display:inline-flex;align-items:center;gap:4px">Cuti / izin <input type="color" data-monthly-print-color="leave" value="${colors.leave}"></label><label style="display:inline-flex;align-items:center;gap:4px">Catatan <input type="color" data-monthly-print-color="footer" value="${colors.footer}"></label></fieldset>`);
   controls.querySelectorAll('[data-monthly-print-color]').forEach(input=>input.addEventListener('input',()=>{
     const next={...defaults};
     controls.querySelectorAll('[data-monthly-print-color]').forEach(field=>next[field.dataset.monthlyPrintColor]=field.value);
+    preview(next);
     localStorage.setItem(key,JSON.stringify(next));
   }));
 }
@@ -832,12 +842,13 @@ function openStableMonthlyTemperaturePrint(){
     const day=Number(row.dataset.day),detail=details[`${room}-${year}-${month}-${day}`];
     const date=new Date(year,month,Number(row.dataset.day));
     if([0,6].includes(date.getDay())&&!row.classList.contains('leave-row'))row.classList.add('weekend');
-    // Put the editable reason directly in the table's Keterangan field.
-    if(detail?.note&&row.cells?.[7]){
-      row.cells[6].colSpan=2;
-      row.cells[6].textContent=detail.note;
-      row.cells[6].title=detail.note;
-      row.cells[7].remove();
+    // Izin mengikuti formulir contoh: digabung dari Jam sampai Kelembaban.
+    if(detail?.note&&row.cells?.[5]){
+      row.cells[3].colSpan=3;
+      row.cells[3].textContent=detail.note;
+      row.cells[3].title=detail.note;
+      row.cells[4].remove();
+      row.cells[4].remove();
     }
   });
   const reasons=Object.values(details).map(detail=>detail?.note).filter(Boolean);
