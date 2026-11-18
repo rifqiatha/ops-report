@@ -1477,3 +1477,51 @@ function installEditableReimbursementLetter(){
   new MutationObserver(()=>requestAnimationFrame(decorate)).observe(rows,{childList:true});decorate();
 }
 queueMicrotask(installEditableReimbursementLetter);
+
+/* Google Sheets sync for monthly temperature records. The spreadsheet owner
+   deploys google-apps-script/suhu-server-sync.gs once, then enters its /exec URL. */
+function installGoogleSheetsTemperatureSync(){
+  const controls=$('#monthlyPeriodControls');
+  if(!controls||$('#googleSheetsTemperatureSync')){if(!controls)setTimeout(installGoogleSheetsTemperatureSync,0);return;}
+  const key='ops-google-sheets-temperature-sync',sheetId='12VgVbDoxkJFPeC7c-yIjQszQhqqhfJNAqG-7Nf7AjpI';
+  const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
+  const saved={auto:true,...read()};
+  controls.insertAdjacentHTML('afterend',`<details id="googleSheetsTemperatureSync" class="panel" style="margin:12px 0"><summary><b>Sinkronisasi Google Sheets — Suhu Server</b></summary><p style="margin:8px 0;color:#51627d">Dua arah: aplikasi menarik perubahan dari spreadsheet dan mengirim pencatatan suhu dari aplikasi.</p><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end"><label style="display:grid;gap:4px;min-width:360px">URL Web App Apps Script<input id="googleSheetsEndpoint" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(saved.endpoint||'')}"></label><label style="display:grid;gap:4px;min-width:220px">Token rahasia<input id="googleSheetsToken" type="password" autocomplete="off" value="${esc(saved.token||'')}"></label><label style="display:flex;gap:6px;align-items:center;padding:9px 0"><input id="googleSheetsAuto" type="checkbox" ${saved.auto?'checked':''}> Otomatis / 30 detik</label><button type="button" class="outline" id="googleSheetsSave">Simpan koneksi</button><button type="button" class="primary" id="googleSheetsSyncNow">Sinkronkan sekarang</button></div><small id="googleSheetsSyncStatus" style="display:block;margin-top:8px;color:#51627d">Spreadsheet: ${sheetId}</small></details>`);
+  const endpoint=()=>$('#googleSheetsEndpoint').value.trim().replace(/\/$/,'');
+  const config=()=>({endpoint:endpoint(),token:$('#googleSheetsToken').value.trim(),auto:$('#googleSheetsAuto').checked});
+  const status=text=>{const node=$('#googleSheetsSyncStatus');if(node)node.textContent=text;};
+  const date=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return match?`${match[1].padStart(2,'0')}/${match[2].padStart(2,'0')}/${match[3]}`:String(value||'');};
+  const unit=(value,suffix)=>{const text=String(value||'').trim();return text&&!text.includes(suffix)?text+suffix:text;};
+  const jsonp=query=>new Promise((resolve,reject)=>{
+    const callback=`opsSheets_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const script=document.createElement('script'),url=new URL(endpoint());
+    Object.entries({...query,callback}).forEach(([name,value])=>url.searchParams.set(name,value));
+    const timer=setTimeout(()=>done(new Error('Waktu respons Google Sheets habis.')),15000);
+    const done=value=>{clearTimeout(timer);delete window[callback];script.remove();value instanceof Error?reject(value):resolve(value)};
+    window[callback]=value=>done(value);script.onerror=()=>done(new Error('Koneksi Google Sheets gagal.'));script.src=url;document.head.append(script);
+  });
+  const pull=async()=>{
+    const c=config();if(!c.endpoint||!c.token)return false;
+    status('Mengambil data dari Google Sheets…');
+    const result=await jsonp({token:c.token});if(!result?.ok)throw new Error(result?.error||'Respons Google Sheets tidak valid.');
+    const incoming=(result.rows||[]).filter(row=>row?.date&&row?.room).map(row=>[date(row.date),row.room,String(row.time||''),unit(row.temperature,'°C'),unit(row.humidity,'%'),row.status||'Normal',String(row.paraf||'')]);
+    const keys=new Set(incoming.map(row=>`${row[0]}|${row[1]}`));
+    data.server=data.server.filter(row=>!keys.has(`${date(row[0])}|${row[1]}`));data.server.push(...incoming);
+    persist();render();status(`Data ditarik: ${incoming.length} baris • ${new Date().toLocaleTimeString('id-ID')}`);return true;
+  };
+  const push=async()=>{
+    const c=config();if(!c.endpoint||!c.token)return false;
+    const rows=data.server.map(row=>({date:date(row[0]),room:String(row[1]||''),time:String(row[2]||''),temperature:String(row[3]||''),humidity:String(row[4]||''),status:String(row[5]||'Normal'),paraf:String(row[6]||'').slice(0,30000)})).filter(row=>row.date&&row.room);
+    status('Mengirim data ke Google Sheets…');
+    const response=await fetch(c.endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:new URLSearchParams({payload:JSON.stringify({token:c.token,spreadsheetId:sheetId,rows})})});
+    if(!response.ok)throw new Error('Google Sheets menolak penyimpanan.');
+    status(`Data dikirim: ${rows.length} baris • ${new Date().toLocaleTimeString('id-ID')}`);return true;
+  };
+  const save=()=>{const value=config();localStorage.setItem(key,JSON.stringify(value));status(value.endpoint?'Koneksi tersimpan.':'Masukkan URL Web App terlebih dahulu.');return value;};
+  $('#googleSheetsSave').onclick=save;
+  $('#googleSheetsSyncNow').onclick=async()=>{try{save();await push();await pull();toast('Suhu server tersinkron dengan Google Sheets.')}catch(error){status(`Gagal sinkron: ${error.message}`);toast('Sinkronisasi Google Sheets gagal. Periksa URL, token, dan deployment.')}};
+  document.addEventListener('click',event=>{if(!event.target.closest('#saveEntry')||$('#modal')?.dataset.module!=='server')return;setTimeout(()=>{if(config().auto)push().catch(error=>status(`Kirim otomatis gagal: ${error.message}`));},250);},true);
+  const syncLater=()=>{if(document.visibilityState==='visible'&&config().auto)pull().catch(error=>status(`Tarik otomatis gagal: ${error.message}`));};
+  document.addEventListener('visibilitychange',syncLater);setInterval(syncLater,30000);setTimeout(syncLater,600);
+}
+queueMicrotask(installGoogleSheetsTemperatureSync);
