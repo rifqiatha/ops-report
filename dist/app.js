@@ -849,6 +849,9 @@ function openStableMonthlyTemperaturePrint(){
       row.cells[3].title=detail.note;
       row.cells[4].remove();
       row.cells[4].remove();
+      // Hapus nilai lama pada Normal/Abnormal agar alasan izin tidak tercetak dua kali.
+      if(row.cells[4])row.cells[4].textContent='';
+      if(row.cells[5])row.cells[5].textContent='';
     }
   });
   const reasons=Object.values(details).map(detail=>detail?.note).filter(Boolean);
