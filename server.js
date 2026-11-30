@@ -1,0 +1,707 @@
+/*
+ * OPS Report local server and durable database.
+ *
+ * Run with: node server.js
+ * Open:     http://127.0.0.1:4173
+ *
+ * The SQLite database lives in data/ops-report.db.  It is deliberately bound
+ * to localhost so the Google Web App tokens and internal data do not become
+ * available to other machines on the network.
+ */
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { URL } = require('node:url');
+const { DatabaseSync } = require('node:sqlite');
+
+const host = '127.0.0.1';
+const port = Number(process.env.PORT || 4173);
+const root = path.join(__dirname, 'dist');
+const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
+const databaseDirectory = path.dirname(databasePath);
+const maxBodyBytes = 8 * 1024 * 1024;
+const maxStateBytes = 6 * 1024 * 1024;
+let scheduledSync = null;
+let syncInProgress = false;
+let sqlite = null;
+let mysqlPool = null;
+const useMysql = process.env.OPS_DB_DRIVER === 'mysql';
+
+function cleanSheetToken(value) {
+  const raw = String(value || '').trim();
+  const declaration = raw.match(/SHARED_TOKEN\s*=\s*['"]([^'"]+)['"]/i);
+  return (declaration ? declaration[1] : raw).trim();
+}
+
+const blankDatabase = () => ({
+  version: 1,
+  initialized: false,
+  updatedAt: null,
+  data: null,
+  preferences: {},
+  temperatureSync: {
+    endpoints: { r610: '', lantai5: '' },
+    tokens: { r610: '', lantai5: '' },
+    automatic: false,
+    intervalMinutes: 15,
+    lastSyncAt: null,
+    lastResult: null,
+    lastError: null
+  },
+  workSync: {
+    endpoint: '', token: '', lastSyncAt: null, lastError: null
+  },
+  internetSync: {
+    endpoint: '', token: '', lastSyncAt: null, lastError: null
+  }
+});
+
+async function connection() {
+  if (useMysql) {
+    if (!mysqlPool) {
+      const mysql = require('mysql2/promise');
+      mysqlPool = mysql.createPool({host:process.env.OPS_MYSQL_HOST || '127.0.0.1', port:Number(process.env.OPS_MYSQL_PORT || 3306), user:process.env.OPS_MYSQL_USER || 'root', password:process.env.OPS_MYSQL_PASSWORD || '', database:process.env.OPS_MYSQL_DATABASE || 'ops_report', connectionLimit:5, charset:'utf8mb4'});
+      await mysqlPool.query('CREATE TABLE IF NOT EXISTS app_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+      await mysqlPool.query('CREATE TABLE IF NOT EXISTS internet_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+    }
+    return mysqlPool;
+  }
+  await fs.mkdir(databaseDirectory, { recursive: true });
+  if (!sqlite) {
+    sqlite = new DatabaseSync(databasePath);
+    sqlite.exec('CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    sqlite.exec('CREATE TABLE IF NOT EXISTS internet_state (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
+  }
+  return sqlite;
+}
+
+async function readPayload(table) {
+  const db = await connection();
+  if (useMysql) { const [rows] = await db.query(`SELECT payload FROM ${table} WHERE id = 1`); return rows[0] || null; }
+  return db.prepare(`SELECT payload FROM ${table} WHERE id = 1`).get() || null;
+}
+
+async function writePayload(table, payload, updatedAt) {
+  const db = await connection();
+  if (useMysql) return db.execute(`INSERT INTO ${table} (id,payload,updated_at) VALUES (1,?,?) ON DUPLICATE KEY UPDATE payload=VALUES(payload), updated_at=VALUES(updated_at)`, [payload,updatedAt]);
+  return db.prepare(`INSERT INTO ${table} (id,payload,updated_at) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at`).run(payload,updatedAt);
+}
+
+async function readDatabase() {
+  const row = await readPayload('app_state');
+  if (!row?.payload) return blankDatabase();
+  try {
+    const parsed = JSON.parse(row.payload);
+    const database = { ...blankDatabase(), ...parsed, temperatureSync: { ...blankDatabase().temperatureSync, ...(parsed.temperatureSync || {}) }, workSync: { ...blankDatabase().workSync, ...(parsed.workSync || {}) }, internetSync: { ...blankDatabase().internetSync, ...(parsed.internetSync || {}) } };
+    // Migrasi satu kali untuk data sinkronisasi/cadangan versi lama. Dengan
+    // ini API tidak pernah mengirim kembali awalan kategori ke browser.
+    if (normalizeDatabaseCalendarLabels(database)) {
+      database.updatedAt = new Date().toISOString();
+      await writePayload('app_state', JSON.stringify(database), database.updatedAt);
+    }
+    return database;
+  } catch (error) {
+    throw new Error(`Isi database tidak valid; data asli dipertahankan: ${error.message}`);
+  }
+}
+
+async function writeDatabase(database) {
+  const updatedAt = database.updatedAt || new Date().toISOString();
+  await writePayload('app_state', JSON.stringify(database), updatedAt);
+}
+
+function json(response, status, body) {
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  response.end(JSON.stringify(body));
+}
+
+function text(response, status, body, contentType = 'text/plain; charset=utf-8') {
+  response.writeHead(status, { 'content-type': contentType });
+  response.end(body);
+}
+
+async function requestBody(request) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > maxBodyBytes) throw new Error('Payload terlalu besar.');
+    chunks.push(chunk);
+  }
+  if (!chunks.length) return {};
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function safeData(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Format data aplikasi tidak valid.');
+  const modules = ['attendance', 'work', 'server', 'reimburse', 'request'];
+  const cleaned = {};
+  for (const module of modules) {
+    const rows = Array.isArray(value[module]) ? value[module] : [];
+    cleaned[module] = rows.filter(row => Array.isArray(row)).slice(0, 10000).map(row => row.slice(0, 12));
+  }
+  cleaned.internet = Array.isArray(value.internet)
+    ? value.internet.map(normalInternetRow).filter(Boolean).slice(0, 10000)
+    : [];
+  return cleaned;
+}
+
+function normalInternetRow(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const type = row.type === 'speedtest' ? 'speedtest' : row.type === 'checklist' ? 'checklist' : '';
+  const id = String(row.id || '').trim();
+  const date = String(row.date || '').trim();
+  if (!type || !id || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const text = value => String(value || '').trim();
+  const signature = String(row.paraf || '').trim();
+  const base = { id, type, date, area:text(row.area || 'Lantai 5') || 'Lantai 5', status:text(row.status || 'Up') || 'Up', notes:text(row.notes), paraf:signature, sourceKey:text(row.sourceKey) };
+  return type === 'speedtest'
+    ? { ...base, morningTime:text(row.morningTime), morningSpeed:text(row.morningSpeed), afternoonTime:text(row.afternoonTime), afternoonSpeed:text(row.afternoonSpeed) }
+    : { ...base, activity:text(row.activity || 'Pengecekan internet') || 'Pengecekan internet', time:text(row.time) };
+}
+
+/* Seluruh sumber harus menghasilkan DD/MM/YYYY. Arsip lama memakai kombinasi
+   DD/MM, MM/DD, ISO, dan nama bulan Indonesia; normalisasi di satu tempat
+   mencegah baris Mei atau tanggal dengan angka > 12 hilang dari filter/sinkron. */
+const indonesianMonths = { jan: 1, januari: 1, feb: 2, februari: 2, mar: 3, maret: 3, apr: 4, april: 4, mei: 5, may: 5, jun: 6, juni: 6, jul: 7, juli: 7, agu: 8, agustus: 8, aug: 8, sep: 9, september: 9, okt: 10, oktober: 10, oct: 10, nov: 11, november: 11, des: 12, desember: 12, dec: 12 };
+function dateText(day, month, year) {
+  const value = new Date(Number(year), Number(month) - 1, Number(day));
+  if (value.getFullYear() !== Number(year) || value.getMonth() + 1 !== Number(month) || value.getDate() !== Number(day)) return '';
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+}
+function normalDate(value, expectedMonth = 0) {
+  const text = String(value || '').trim();
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) return dateText(iso[3], iso[2], iso[1]);
+  const named = text.match(/^(\d{1,2})\s*(?:[-,/]|\s)\s*([A-Za-z]+)\.?\s*(?:[-,/]|\s)\s*(\d{4})$/i);
+  if (named) {
+    const month = indonesianMonths[named[2].toLowerCase()];
+    return month ? dateText(named[1], month, named[3]) : '';
+  }
+  const numeric = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!numeric) return '';
+  const first = Number(numeric[1]), second = Number(numeric[2]);
+  if (first > 12) return dateText(first, second, numeric[3]);
+  if (second > 12) return dateText(second, first, numeric[3]);
+  if (expectedMonth === second) return dateText(first, second, numeric[3]);
+  if (expectedMonth === first) return dateText(second, first, numeric[3]);
+  return dateText(first, second, numeric[3]);
+}
+
+function normalRoom(value) {
+  const compact = String(value || '').toLowerCase().replace(/ruang|server|lantai/g, '').replace(/[^a-z0-9]/g, '');
+  if (compact.includes('610') || compact.includes('kaca')) return 'R.610 Kaca';
+  if (compact === '5') return 'Lantai 5';
+  return String(value || '').trim();
+}
+
+function normalTime(value) {
+  const match = String(value || '').match(/(\d{1,2}):(\d{2})(?::\d{2})?/);
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : String(value || '').trim();
+}
+
+function normalUnit(value, suffix) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  if (suffix === '%' && /^0\.\d+$/.test(text)) return `${Math.round(Number(text) * 100)}%`;
+  return text.includes(suffix) ? text : `${text}${suffix}`;
+}
+
+function compactCalendarLabel(value) {
+  value = String(value ?? '').replace(/^\s*libur\s*&\s*cuti\s+bersama\s*(?:[-\u2013\u2014]\s*)?/i, '');
+  return String(value ?? '')
+    .replace(/^\s*(?:libur\s+nasional|cuti\s+bersama)\s*(?:[—–-]\s*)?/i, '')
+    .replace(/Hari Raya Waisak\s+2570\s+BE/ig, 'Hari Raya Waisak 2570')
+    .trim();
+}
+
+function legacyHolidayLabel(date, value) {
+  if (!/^\s*libur\s*&\s*cuti\s+bersama\s*$/i.test(String(value || ''))) return compactCalendarLabel(value);
+  const parts = String(date || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!parts) return 'HARI LIBUR';
+  let [, first, second, year] = parts;
+  // Arsip lama memakai dua variasi tanggal: DD/MM/YYYY dan MM/DD/YYYY.
+  const day = Number(first) > 12 ? Number(first) : Number(second) > 12 ? Number(second) : Number(first);
+  const month = Number(first) > 12 ? Number(second) : Number(second) > 12 ? Number(first) : Number(second);
+  const labels = {
+    '2024-05-09': 'Kenaikan Yesus Kristus',
+    '2024-05-10': 'Kenaikan Yesus Kristus',
+    '2024-05-23': 'Hari Raya Waisak',
+    '2024-05-24': 'Hari Raya Waisak'
+  };
+  return labels[`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`] || 'HARI LIBUR';
+}
+
+function normalizeDatabaseCalendarLabels(database) {
+  if (!database || typeof database !== 'object') return false;
+  let changed = false;
+  const normalizeRow = (row, fromIndex) => {
+    if (!Array.isArray(row)) return;
+    for (let index = fromIndex; index < row.length; index += 1) {
+      if (typeof row[index] !== 'string') continue;
+      const next = index === 5 && Array.isArray(row) ? legacyHolidayLabel(row[0], row[index]) : compactCalendarLabel(row[index]);
+      if (next !== row[index]) { row[index] = next; changed = true; }
+    }
+  };
+  if (database.data && typeof database.data === 'object') {
+    (database.data.server || []).forEach(row => {
+      const date = normalDate(row?.[0]);
+      if (date && date !== row[0]) { row[0] = date; changed = true; }
+      normalizeRow(row, 5);
+    });
+    (database.data.attendance || []).forEach(row => normalizeRow(row, 2));
+  }
+  // Penanda kalender juga tersimpan sebagai JSON preferences. Bersihkan di
+  // server agar cache lama tidak pernah dikirim kembali ke browser/cetakan.
+  const calendarPreferences = new Set(['ops-monthly-day-details', 'ops-attendance-day-markers', 'ops-overtime-notes', 'ops-report-data']);
+  for (const [key, raw] of Object.entries(database.preferences || {})) {
+    if (!calendarPreferences.has(key) || typeof raw !== 'string') continue;
+    try {
+      const next = JSON.stringify(normalizeCalendarPreferenceValue(JSON.parse(raw)));
+      if (next !== raw) { database.preferences[key] = next; changed = true; }
+    } catch { /* Preferensi non-JSON dibiarkan utuh. */ }
+  }
+  return changed;
+}
+
+function normalizeCalendarPreferenceValue(value) {
+  if (Array.isArray(value)) return value.map(normalizeCalendarPreferenceValue);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalizeCalendarPreferenceValue(item)]));
+  return typeof value === 'string' ? compactCalendarLabel(value) : value;
+}
+
+/* SKB Tiga Menteri 2026. Server memakai kalender yang sama dengan Apps Script
+   agar cache/database tidak kembali menyimpan "Normal" pada hari libur lama. */
+function calendarStatus(date) {
+  const key = String(date || '').split('/').reverse().join('-');
+  const holidays = {
+    '2026-01-01': 'Tahun Baru 2026 Masehi', '2026-01-16': 'Isra Mikraj Nabi Muhammad SAW',
+    '2026-02-17': 'Tahun Baru Imlek 2577 Kongzili', '2026-03-19': 'Hari Suci Nyepi (Tahun Baru Saka 1948)',
+    '2026-03-21': 'Hari Raya Idulfitri 1447 H', '2026-03-22': 'Hari Raya Idulfitri 1447 H',
+    '2026-04-03': 'Wafat Yesus Kristus', '2026-04-05': 'Kebangkitan Yesus Kristus (Paskah)',
+    '2026-05-01': 'Hari Buruh Internasional', '2026-05-14': 'Kenaikan Yesus Kristus',
+    '2026-05-27': 'Hari Raya Iduladha 1447 H', '2026-05-31': 'Hari Raya Waisak 2570',
+    '2026-06-01': 'Hari Lahir Pancasila', '2026-06-16': '1 Muharam Tahun Baru Islam 1448 H',
+    '2026-08-17': 'Proklamasi Kemerdekaan RI', '2026-08-25': 'Maulid Nabi Muhammad SAW',
+    '2026-12-25': 'Kelahiran Yesus Kristus'
+  };
+  const collectiveLeave = {
+    '2026-02-16': 'Tahun Baru Imlek 2577 Kongzili', '2026-03-18': 'Hari Suci Nyepi (Tahun Baru Saka 1948)',
+    '2026-03-20': 'Hari Raya Idulfitri 1447 H', '2026-03-23': 'Hari Raya Idulfitri 1447 H',
+    '2026-03-24': 'Hari Raya Idulfitri 1447 H', '2026-05-15': 'Kenaikan Yesus Kristus',
+    '2026-05-28': 'Hari Raya Iduladha 1447 H', '2026-12-24': 'Kelahiran Yesus Kristus'
+  };
+  const label = value => String(value || '').trim().toUpperCase();
+  if (holidays[key]) return { kind: 'holiday', status: label(holidays[key]) };
+  if (collectiveLeave[key]) return { kind: 'leave', status: label(collectiveLeave[key]) };
+  return null;
+}
+
+async function callSheet(endpoint, token) {
+  if (!endpoint || !token) throw new Error('URL atau token belum diisi.');
+  const target = new URL(endpoint);
+  target.searchParams.set('token', token);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  try {
+    let response;
+    try { response = await fetch(target, { signal: controller.signal, headers: { accept: 'application/json' } }); }
+    catch { throw new Error('Suhu Server: tidak dapat menghubungi Web App. Periksa koneksi internet dan URL /exec.'); }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await readSheetJson(response, 'Suhu Server');
+    if (!payload?.ok || !Array.isArray(payload.rows)) throw new Error(payload?.message || 'Respons Web App tidak valid.');
+    return payload.rows;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/* Apps Script kadang mengembalikan halaman masuk Google/HTML ketika Web App
+   belum dideploy publik. Jangan biarkan JSON.parse menampilkan error teknis
+   "Unexpected token <" kepada pengguna. */
+async function readSheetJson(response, name) {
+  const raw = await response.text();
+  try { return JSON.parse(raw); }
+  catch {
+    const sample = raw.slice(0, 300).toLowerCase();
+    const isHtml = /<!doctype|<html|accounts\.google|sign in|masuk/i.test(sample);
+    throw new Error(isHtml
+      ? `${name}: Web App mengirim halaman HTML, bukan data JSON. Deploy ulang sebagai Web app dengan "Execute as: Me" dan "Who has access: Anyone", lalu gunakan URL yang berakhiran /exec.`
+      : `${name}: respons Web App bukan JSON yang valid. Pastikan deployment /exec memakai kode Apps Script terbaru.`);
+  }
+}
+
+function schedule(database) {
+  clearInterval(scheduledSync);
+  scheduledSync = null;
+  const config = database.temperatureSync;
+  if (!config.automatic || !config.tokens?.r610 || !config.tokens?.lantai5) return;
+  const minutes = Math.max(5, Math.min(1440, Number(config.intervalMinutes) || 15));
+  scheduledSync = setInterval(() => syncTemperature().catch(error => console.error('Sinkron otomatis gagal:', error.message)), minutes * 60 * 1000);
+}
+
+async function syncTemperature() {
+  if (syncInProgress) throw new Error('Sinkronisasi sedang berjalan.');
+  syncInProgress = true;
+  try {
+    const database = await readDatabase();
+    const config = database.temperatureSync;
+    const sources = [
+      { label: 'R.610 Kaca', endpoint: config.endpoints?.r610, token: cleanSheetToken(config.tokens?.r610) },
+      { label: 'Lantai 5', endpoint: config.endpoints?.lantai5, token: cleanSheetToken(config.tokens?.lantai5) }
+    ];
+    if (sources.some(source => !source.endpoint || !source.token)) throw new Error('Konfigurasi dua spreadsheet belum lengkap.');
+    const results = await Promise.allSettled(sources.map(source => callSheet(source.endpoint, source.token)));
+    const errors = [];
+    const merged = new Map();
+    const refreshedRooms = new Set();
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') { errors.push(`${sources[index].label}: ${result.reason.message}`); return; }
+      // Satu Web App sukses berarti spreadsheet sumbernya adalah salinan
+      // otoritatif untuk ruangan tersebut. Bersihkan salinan lama ruangan ini
+      // sebelum memasukkan respons agar tanggal lama/MM-DD tidak tertinggal.
+      refreshedRooms.add(normalRoom(sources[index].label));
+      result.value.forEach(row => {
+        const date = normalDate(row?.date), room = normalRoom(row?.room || sources[index].label);
+        if (!date || !room) return;
+        refreshedRooms.add(room);
+        const calendar = calendarStatus(date);
+        if (calendar) {
+          merged.set(`${date}|${room}`, [date, room, '', '', '', calendar.status, '']);
+          return;
+        }
+        merged.set(`${date}|${room}`, [date, room, normalTime(row.time), normalUnit(row.temperature, '°C'), normalUnit(row.humidity, '%'), legacyHolidayLabel(date, row.status || 'Normal'), String(row.paraf || '')]);
+      });
+    });
+    if (!merged.size) throw new Error(errors.join(' • ') || 'Tidak ada data yang diterima.');
+    const current = safeData(database.data || {});
+    // Bila kedua Web App menjawab sukses, gabungan `merged` merupakan sumber
+    // tunggal yang lengkap untuk dua ruangan. Jangan mempertahankan cache lama:
+    // cache tersebut dapat berisi duplikasi atau tanggal MM/DD dari versi awal.
+    // Pada sinkronisasi parsial saja data ruangan yang gagal tetap dipertahankan.
+    current.server = errors.length === 0
+      ? [...merged.values()]
+      : [...current.server.filter(row => !refreshedRooms.has(normalRoom(row?.[1]))), ...merged.values()];
+    current.server.sort((left, right) => {
+      const [ld, lm, ly] = normalDate(left[0]).split('/').map(Number);
+      const [rd, rm, ry] = normalDate(right[0]).split('/').map(Number);
+      return new Date(ry, rm - 1, rd) - new Date(ly, lm - 1, ld) || String(left[1]).localeCompare(String(right[1]));
+    });
+    database.data = current;
+    database.initialized = true;
+    database.updatedAt = new Date().toISOString();
+    database.temperatureSync.lastSyncAt = database.updatedAt;
+    database.temperatureSync.lastResult = { rows: merged.size, rooms: [...new Set([...merged.values()].map(row => row[1]))], partial: errors.length > 0 };
+    database.temperatureSync.lastError = errors.length ? errors.join(' • ') : null;
+    await writeDatabase(database);
+    return { rows: merged.size, partial: errors.length > 0, errors, updatedAt: database.updatedAt };
+  } finally {
+    syncInProgress = false;
+  }
+}
+
+async function postTemperatureSheet(endpoint, token, rows) {
+  if (!endpoint || !token) throw new Error('Konfigurasi dua spreadsheet belum lengkap.');
+  const payload = rows.map(row => ({ date: normalDate(row[0]), room: String(row[1] || ''), time: normalTime(row[2]), temperature: String(row[3] || ''), humidity: String(row[4] || ''), status: compactCalendarLabel(row[5] || 'Normal'), paraf: '' }));
+  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    let response;
+    try { response = await fetch(endpoint, { signal: controller.signal, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', accept: 'application/json' }, body: new URLSearchParams({ payload: JSON.stringify({ token, rows: payload }) }) }); }
+    catch { throw new Error('Spreadsheet Suhu Server tidak dapat dihubungi. Periksa koneksi internet dan URL /exec.'); }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const result = await readSheetJson(response, 'Spreadsheet Suhu Server');
+    if (!result?.ok) throw new Error(result?.message || 'Spreadsheet menolak pembaruan suhu.');
+    return Number(result.written || payload.length);
+  } finally { clearTimeout(timeout); }
+}
+
+async function pushTemperature() {
+  const database = await readDatabase(), config = database.temperatureSync;
+  const sources = [
+    { room: 'R.610 Kaca', endpoint: config.endpoints?.r610, token: cleanSheetToken(config.tokens?.r610) },
+    { room: 'Lantai 5', endpoint: config.endpoints?.lantai5, token: cleanSheetToken(config.tokens?.lantai5) }
+  ];
+  if (sources.some(source => !source.endpoint || !source.token)) throw new Error('Konfigurasi dua spreadsheet belum lengkap.');
+  const rows = safeData(database.data || {}).server;
+  const isRoom = (value, room) => room === 'Lantai 5' ? /lantai\s*5/i.test(String(value || '')) : /r\.?\s*610|610.*kaca/i.test(String(value || ''));
+  const results = await Promise.all(sources.map(source => postTemperatureSheet(source.endpoint, source.token, rows.filter(row => isRoom(row[1], source.room)))));
+  database.temperatureSync.lastSyncAt = new Date().toISOString();
+  database.temperatureSync.lastError = null;
+  await writeDatabase(database);
+  return { written: results.reduce((total, amount) => total + amount, 0), updatedAt: database.temperatureSync.lastSyncAt };
+}
+
+function workDate(value) {
+  return normalDate(value);
+}
+
+function workDisplayDate(value) {
+  const numeric = workDate(value).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!numeric) return String(value || '').trim();
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  return `${Number(numeric[1])} ${months[Number(numeric[2]) - 1]} ${numeric[3]}`;
+}
+
+function isAppsScriptWebAppUrl(value) {
+  return /^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec\/?$/i.test(String(value || '').trim());
+}
+
+function normalWorkRow(row) {
+  const date = workDate(row?.date ?? row?.[0]);
+  const category = String(row?.category ?? row?.[1] ?? 'Lain-lain').trim() || 'Lain-lain';
+  const title = String(row?.title ?? row?.[2] ?? '').trim();
+  if (!date || !title) return null;
+  return [workDisplayDate(date), category, title, String(row?.detail ?? row?.[3] ?? '—').trim() || '—', String(row?.solution ?? row?.[4] ?? '—').trim() || '—'];
+}
+
+async function callWorkSheet(endpoint, token) {
+  if (!endpoint || !token) throw new Error('URL atau token Laporan Pekerjaan belum diisi.');
+  const target = new URL(endpoint);
+  target.searchParams.set('token', token);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 90000);
+  try {
+    let response;
+    try { response = await fetch(target, { signal: controller.signal, headers: { accept: 'application/json' } }); }
+    catch { throw new Error('Laporan Pekerjaan: tidak dapat menghubungi Web App. Periksa koneksi internet dan URL /exec.'); }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await readSheetJson(response, 'Laporan Pekerjaan');
+    if (!payload?.ok || !Array.isArray(payload.rows)) throw new Error(payload?.message || 'Respons Web App Laporan Pekerjaan tidak valid. Pastikan fungsi doGet sudah dideploy.');
+    return payload.rows;
+  } finally { clearTimeout(timeout); }
+}
+
+async function pushWorkSheet(database) {
+  const config = database.workSync || {};
+  if (!config.endpoint || !config.token) throw new Error('URL atau token Laporan Pekerjaan belum disimpan.');
+  const rows = (database.data?.work || []).map(normalWorkRow).filter(Boolean).map(row => ({ date: workDate(row[0]), category: row[1], title: row[2], detail: row[3], solution: row[4] }));
+  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    let response;
+    try {
+      response = await fetch(config.endpoint, {
+        signal: controller.signal, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', accept: 'application/json' },
+        body: new URLSearchParams({ payload: JSON.stringify({ token: config.token, rows }) })
+      });
+    } catch { throw new Error('Spreadsheet Laporan Pekerjaan tidak dapat dihubungi. Periksa koneksi internet dan URL /exec.'); }
+    if (!response.ok) throw new Error(`HTTP ${response.status} saat mengirim laporan pekerjaan.`);
+    const payload = await readSheetJson(response, 'Spreadsheet Laporan Pekerjaan');
+    if (!payload?.ok) throw new Error(payload?.message || 'Spreadsheet menolak pembaruan laporan pekerjaan.');
+    database.workSync.lastSyncAt = new Date().toISOString();
+    database.workSync.lastError = null;
+    await writeDatabase(database);
+    return { written: Number(payload.written || rows.length), updatedAt: database.workSync.lastSyncAt };
+  } finally { clearTimeout(timeout); }
+}
+
+async function syncWork() {
+  const database = await readDatabase();
+  try {
+    const sourceRows = await callWorkSheet(database.workSync?.endpoint, database.workSync?.token);
+    const imported = sourceRows.map(normalWorkRow).filter(Boolean);
+    const current = safeData(database.data || {});
+    const byKey = new Map(current.work.map(row => [normalWorkRow(row)?.join('|'), row]));
+    imported.forEach(row => byKey.set(row.join('|'), row));
+    current.work = [...byKey.values()];
+    database.data = current;
+    database.initialized = true;
+    database.updatedAt = new Date().toISOString();
+    database.workSync.lastSyncAt = database.updatedAt;
+    database.workSync.lastError = null;
+    await writeDatabase(database);
+    return { rows: imported.length, data: current, updatedAt: database.updatedAt };
+  } catch (error) {
+    database.workSync.lastError = error.message;
+    await writeDatabase(database);
+    throw error;
+  }
+}
+
+function publicState(database) {
+  const config = database.temperatureSync || {};
+  return {
+    ok: true,
+    initialized: Boolean(database.initialized),
+    data: database.data,
+    preferences: database.preferences || {},
+    updatedAt: database.updatedAt,
+    temperatureSync: {
+      endpoints: config.endpoints || { r610: '', lantai5: '' },
+      configured: Boolean(config.tokens?.r610 && config.tokens?.lantai5),
+      tokenSaved: { r610: Boolean(config.tokens?.r610), lantai5: Boolean(config.tokens?.lantai5) },
+      sharedToken: Boolean(config.tokens?.r610 && config.tokens?.r610 === config.tokens?.lantai5),
+      automatic: Boolean(config.automatic),
+      intervalMinutes: config.intervalMinutes || 15,
+      lastSyncAt: config.lastSyncAt || null,
+      lastResult: config.lastResult || null,
+      lastError: config.lastError || null
+    },
+    workSync: {
+      endpoint: database.workSync?.endpoint || '', configured: Boolean(database.workSync?.endpoint && database.workSync?.token),
+      lastSyncAt: database.workSync?.lastSyncAt || null, lastError: database.workSync?.lastError || null
+    },
+    internetSync: {
+      endpoint: database.internetSync?.endpoint || '', configured: Boolean(database.internetSync?.endpoint && database.internetSync?.token),
+      lastSyncAt: database.internetSync?.lastSyncAt || null, lastError: database.internetSync?.lastError || null
+    }
+  };
+}
+
+const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4' };
+async function staticFile(requestUrl, response) {
+  const decoded = decodeURIComponent(requestUrl.pathname === '/' ? '/index.html' : requestUrl.pathname);
+  const filePath = path.resolve(root, `.${decoded}`);
+  if (!filePath.startsWith(root)) return text(response, 403, 'Akses ditolak.');
+  try {
+    const content = await fs.readFile(filePath);
+    // Seluruh aset UI lokal harus dimuat ulang setelah pembaruan. Ini mencegah
+    // browser menjalankan app.js lama saat versi filter berubah.
+    response.writeHead(200, { 'content-type': mime[path.extname(filePath).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store, max-age=0, must-revalidate' });
+    response.end(content);
+  } catch (error) {
+    text(response, error.code === 'ENOENT' ? 404 : 500, error.code === 'ENOENT' ? 'Tidak ditemukan.' : 'Gagal membaca berkas.');
+  }
+}
+
+const server = http.createServer(async (request, response) => {
+  const requestUrl = new URL(request.url, `http://${host}:${port}`);
+  try {
+    if (requestUrl.pathname === '/api/health' && request.method === 'GET') return json(response, 200, { ok: true, service: 'ops-report-local-db' });
+    if (requestUrl.pathname === '/api/state' && request.method === 'GET') return json(response, 200, publicState(await readDatabase()));
+    if (requestUrl.pathname === '/api/state' && request.method === 'POST') {
+      const body = await requestBody(request);
+      if (Buffer.byteLength(JSON.stringify(body)) > maxStateBytes) throw new Error('Ukuran state terlalu besar.');
+      const database = await readDatabase();
+      const submitted = safeData(body.data);
+      // Modul lama tidak menyertakan data Internet saat menyimpan state.
+      // Pertahankan arsip Internet di server agar perubahan layar lain tidak
+      // mengosongkan data hasil tarik Checklist/Speedtest.
+      submitted.internet = safeData(database.data || {}).internet;
+      database.data = submitted;
+      database.preferences = body.preferences && typeof body.preferences === 'object' ? body.preferences : database.preferences;
+      database.initialized = true;
+      database.updatedAt = new Date().toISOString();
+      await writeDatabase(database);
+      return json(response, 200, { ok: true, updatedAt: database.updatedAt });
+    }
+    if (requestUrl.pathname === '/api/internet/state' && request.method === 'GET') {
+      const database = await readDatabase();
+      const row = await readPayload('internet_state');
+      return json(response, 200, { ok: true, initialized: Boolean(row), entries: row ? JSON.parse(row.payload) : safeData(database.data || {}).internet, state: publicState(database).internetSync });
+    }
+    if (requestUrl.pathname === '/api/internet/state' && request.method === 'POST') {
+      const body = await requestBody(request);
+      if (!Array.isArray(body.entries)) throw new Error('Format data Internet tidak valid.');
+      const cleaned = body.entries.map(normalInternetRow);
+      if (cleaned.some(row => !row)) throw new Error('Ada data Internet yang tidak valid; tidak ada data yang disimpan.');
+      const updatedAt = new Date().toISOString();
+      await writePayload('internet_state',JSON.stringify(cleaned),updatedAt);
+      return json(response, 200, { ok: true, entries:cleaned, updatedAt });
+    }
+    if (requestUrl.pathname === '/api/internet/config' && request.method === 'POST') {
+      const body = await requestBody(request), database = await readDatabase();
+      const endpoint = String(body.endpoint || database.internetSync?.endpoint || '').trim();
+      if (endpoint && !isAppsScriptWebAppUrl(endpoint)) throw new Error('URL Internet tidak valid. Gunakan URL Web App yang berakhiran /exec.');
+      database.internetSync = { ...database.internetSync, endpoint, token:String(body.token || database.internetSync?.token || '').trim() };
+      await writeDatabase(database);
+      return json(response, 200, { ok:true, state:publicState(database).internetSync });
+    }
+    if (requestUrl.pathname === '/api/internet/jsonp' && request.method === 'GET') {
+      const callback = String(requestUrl.searchParams.get('callback') || '');
+      if (!/^[A-Za-z_$][\w$]*$/.test(callback)) throw new Error('Callback JSONP tidak valid.');
+      const config = (await readDatabase()).internetSync || {};
+      if (!config.endpoint || !config.token) throw new Error('Koneksi spreadsheet Internet belum lengkap.');
+      const target = new URL(config.endpoint);
+      target.searchParams.set('token', config.token);
+      target.searchParams.set('callback', callback);
+      response.writeHead(302, { location:target.toString(), 'cache-control':'no-store' });
+      return response.end();
+    }
+    if (requestUrl.pathname === '/api/temperature/config' && request.method === 'POST') {
+      const body = await requestBody(request);
+      const database = await readDatabase();
+      const previous = database.temperatureSync;
+      const submittedR610Token = cleanSheetToken(body.r610Token);
+      const submittedLantai5Token = cleanSheetToken(body.lantai5Token);
+      const r610Token = submittedR610Token || cleanSheetToken(previous.tokens?.r610);
+      // Jika kolom Lantai 5 kosong, gunakan token R.610 yang baru agar kedua
+      // sumber benar-benar memakai token bersama dan bukan nilai lama berbeda.
+      const lantai5Token = submittedLantai5Token || r610Token || cleanSheetToken(previous.tokens?.lantai5);
+      database.temperatureSync = {
+        ...previous,
+        endpoints: { r610: String(body.r610Endpoint || previous.endpoints?.r610 || '').trim(), lantai5: String(body.lantai5Endpoint || previous.endpoints?.lantai5 || '').trim() },
+        tokens: { r610: r610Token, lantai5: lantai5Token },
+        automatic: Boolean(body.automatic),
+        intervalMinutes: Math.max(5, Math.min(1440, Number(body.intervalMinutes) || 15))
+      };
+      await writeDatabase(database);
+      schedule(database);
+      return json(response, 200, { ok: true, state: publicState(database).temperatureSync });
+    }
+    if (requestUrl.pathname === '/api/temperature/sync' && request.method === 'POST') return json(response, 200, { ok: true, ...(await syncTemperature()) });
+    if (requestUrl.pathname === '/api/temperature/push' && request.method === 'POST') return json(response, 200, { ok: true, ...(await pushTemperature()) });
+    if (requestUrl.pathname === '/api/temperature/status' && request.method === 'GET') return json(response, 200, { ok: true, syncing: syncInProgress, state: publicState(await readDatabase()).temperatureSync });
+    // Node pada beberapa jaringan kantor tidak diizinkan mengakses Google,
+    // sedangkan browser pengguna tetap dapat membukanya. Redirect JSONP ini
+    // membuat browser memanggil Web App langsung tanpa pernah mengirim token
+    // ke HTML atau localStorage.
+    if (requestUrl.pathname === '/api/temperature/jsonp' && request.method === 'GET') {
+      const callback = String(requestUrl.searchParams.get('callback') || '');
+      const source = String(requestUrl.searchParams.get('source') || '');
+      if (!/^[A-Za-z_$][\w$]*$/.test(callback)) throw new Error('Callback JSONP tidak valid.');
+      if (!['r610', 'lantai5'].includes(source)) throw new Error('Sumber suhu tidak valid.');
+      const config = (await readDatabase()).temperatureSync || {};
+      const endpoint = source === 'r610' ? config.endpoints?.r610 : config.endpoints?.lantai5;
+      const token = cleanSheetToken(source === 'r610' ? config.tokens?.r610 : config.tokens?.lantai5);
+      if (!endpoint || !token) throw new Error('Koneksi spreadsheet suhu belum lengkap.');
+      const target = new URL(endpoint);
+      target.searchParams.set('token', token);
+      target.searchParams.set('callback', callback);
+      response.writeHead(302, { location: target.toString(), 'cache-control': 'no-store' });
+      return response.end();
+    }
+    if (requestUrl.pathname === '/api/work/status' && request.method === 'GET') return json(response, 200, { ok: true, state: publicState(await readDatabase()).workSync });
+    if (requestUrl.pathname === '/api/work/jsonp' && request.method === 'GET') {
+      const callback = String(requestUrl.searchParams.get('callback') || '');
+      if (!/^[A-Za-z_$][\w$]*$/.test(callback)) throw new Error('Callback JSONP tidak valid.');
+      const config = (await readDatabase()).workSync || {};
+      if (!config.endpoint || !config.token) throw new Error('Koneksi spreadsheet laporan pekerjaan belum lengkap.');
+      const target = new URL(config.endpoint);
+      target.searchParams.set('token', config.token);
+      target.searchParams.set('callback', callback);
+      response.writeHead(302, { location: target.toString(), 'cache-control': 'no-store' });
+      return response.end();
+    }
+    if (requestUrl.pathname === '/api/work/config' && request.method === 'POST') {
+      const body = await requestBody(request);
+      const database = await readDatabase();
+      const endpoint = String(body.endpoint || database.workSync?.endpoint || '').trim();
+      if (endpoint && !isAppsScriptWebAppUrl(endpoint)) {
+        throw new Error('URL tidak valid. Gunakan URL Web App Apps Script yang berakhiran /exec, bukan URL Library (/macros/library/).');
+      }
+      database.workSync = { ...database.workSync, endpoint, token: String(body.token || database.workSync?.token || '').trim() };
+      await writeDatabase(database);
+      return json(response, 200, { ok: true, state: publicState(database).workSync });
+    }
+    if (requestUrl.pathname === '/api/work/sync' && request.method === 'POST') return json(response, 200, { ok: true, ...(await syncWork()) });
+    if (requestUrl.pathname === '/api/work/push' && request.method === 'POST') return json(response, 200, { ok: true, ...(await pushWorkSheet(await readDatabase())) });
+    return staticFile(requestUrl, response);
+  } catch (error) {
+    console.error(`${request.method} ${requestUrl.pathname}:`, error.message);
+    return json(response, 400, { ok: false, error: error.message || 'Permintaan tidak dapat diproses.' });
+  }
+});
+
+async function start() {
+  if (useMysql && !await readPayload('app_state')) throw new Error('MySQL belum berisi data OPS Report. Jalankan migrate-mysql.js sebelum menggunakan MySQL.');
+  const database = await readDatabase();
+  if (!useMysql) await writeDatabase(database);
+  schedule(database);
+  server.listen(port, host, () => {
+    console.log(`OPS Report siap di http://${host}:${port}`);
+    console.log(useMysql ? 'Database: MySQL lokal' : `Database lokal: ${databasePath}`);
+  });
+}
+start().catch(error=>{console.error(`Server tidak dapat dimulai: ${error.message}`);process.exitCode=1;});
+
+process.on('SIGINT', () => server.close(() => process.exit(0)));

@@ -1,0 +1,110 @@
+/* Responsivitas final OPS Report. Tabel tetap utuh dan dapat digeser hanya
+   pada wadahnya; halaman utama tidak pernah memunculkan scroll horizontal. */
+:root{--ops-page-padding:clamp(14px,3vw,34px)}
+html,body,#app,.app,main,.page{min-inline-size:0;max-inline-size:100%}
+body{overflow-x:hidden}
+.app{overflow-x:clip}
+main{min-inline-size:0;padding-inline:var(--ops-page-padding)}
+.section-title>div,.panel-head>div,.server-card>div{min-inline-size:0}
+.section-title h3,.section-title p,.panel-head h3,.panel-head p{overflow-wrap:anywhere}
+.filter,.work-sheet-sync-body,.temperature-sheet-grid,.dual-sheets-grid,.server-action-panel{min-inline-size:0}
+.filter input,.filter select,.work-sheet-sync input,.temperature-sheet-grid input,.dual-sheets-grid input{min-inline-size:0;max-inline-size:100%}
+.table-wrap,.monthly-table-wrap,.request-items{inline-size:100%;max-inline-size:100%;overscroll-behavior-inline:contain}
+.table-wrap table,.monthly-table-wrap table{margin:0}
+.data-pagination{flex-wrap:wrap}
+
+@media (max-width:960px){
+  main{padding-inline:24px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid-two,.settings-grid,.month-layout{grid-template-columns:1fr}
+  .section-title>div:last-child{max-inline-size:100%;flex-wrap:wrap}
+  .server-action-panel{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .work-sheet-sync-body,.temperature-sheet-grid,.dual-sheets-grid{grid-template-columns:1fr!important}
+}
+
+@media (max-width:760px){
+  .app{display:block!important;min-block-size:100dvh}
+  .sidebar{position:relative!important;inset:auto!important;inline-size:100%!important;min-block-size:0!important;padding:14px!important}
+  .logo{padding:0 0 12px!important}.logo>span:last-child{display:inline!important}
+  .sidebar nav{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px!important}
+  .sidebar .nav{min-inline-size:0!important;padding:10px 8px!important;font-size:12px!important;text-align:left!important;white-space:normal!important}
+  .sidebar .nav i{display:inline-block!important;inline-size:18px!important;font-size:14px!important}
+  .side-bottom{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px!important}
+  main{inline-size:100%!important;margin:0!important;padding:0 14px 28px!important}
+  header{block-size:auto!important;min-block-size:72px;padding:12px 0!important;gap:10px}header h2{font-size:18px!important;line-height:1.2}
+  .hero{padding:22px!important;flex-direction:column;align-items:flex-start;gap:16px}.hero h3{font-size:22px}
+  .section-title,.panel-head{flex-direction:column;align-items:stretch;gap:12px!important}.section-title>div:last-child{inline-size:100%;justify-content:stretch!important}.section-title>div:last-child>*{flex:1 1 150px}
+  .filter{display:flex!important;align-items:stretch!important;flex-wrap:wrap!important;padding:10px!important}.filter>*{flex:1 1 145px;min-inline-size:0}.filter label{min-inline-size:0}.filter input,.filter select{inline-size:100%!important}
+  .work-sheet-buttons,.temperature-sheet-buttons{display:grid!important;grid-template-columns:1fr 1fr}.work-sheet-buttons button,.temperature-sheet-buttons button{inline-size:100%}
+  .server-cards,.stats{grid-template-columns:1fr!important}.server-card{min-block-size:0;padding:15px}.server-card strong{font-size:23px}
+  .modal{padding:10px!important;align-items:start!important}.modal-card{inline-size:100%!important;max-block-size:calc(100dvh - 20px)!important;padding:22px 16px!important}
+  .monthly-sheet{padding:14px!important}.monthly-tabs{display:grid!important;grid-template-columns:1fr}.monthly-tabs button{inline-size:100%}.monthly-notes{grid-template-columns:1fr!important}.monthly-notes>div{min-block-size:86px;border-right:0;border-bottom:1px solid #555}.monthly-notes>div:last-child{border-bottom:0}
+  .request-doc-grid,.signature-upload-grid{grid-template-columns:1fr!important}.request-doc-grid .full{grid-column:auto!important}.request-doc-actions,.request-item-tools{align-items:stretch;flex-direction:column}.request-doc-actions button{inline-size:100%}
+  .docs-menu-bar,.word-toolbar{max-inline-size:100%;overflow-x:auto!important;white-space:nowrap}.formal-report,.word-report{max-inline-size:100%;overflow-x:auto}
+}
+
+@media (max-width:430px){
+  main{padding-inline:10px!important}.sidebar{padding:12px 10px!important}
+  .sidebar nav,.side-bottom{grid-template-columns:1fr!important}.sidebar .nav{padding:10px 12px!important}
+  header .eyebrow{font-size:9px}.top-actions .avatar{display:none}.icon-btn{inline-size:34px!important;block-size:34px!important}
+  .stats article,.panel{padding:14px}.hero{padding:18px!important}.hero h3{font-size:20px}.primary,.outline,.light-btn{min-block-size:42px}
+  .filter>*{flex-basis:100%}.work-sheet-buttons,.temperature-sheet-buttons{grid-template-columns:1fr!important}.data-pagination{gap:5px!important}.data-pagination button{min-inline-size:36px!important;padding-inline:8px!important}
+}
+
+@media print{.sidebar,header,.toast,.modal{display:none!important}}
+
+/* Rail menu: applies after older layout rules, including rules with
+   !important.  On compact screens navigation consumes only 74px. */
+body.ops-compact-sidebar .app{display:flex!important;min-block-size:100dvh}
+body.ops-compact-sidebar .sidebar{position:fixed!important;inset:0 auto 0 0!important;z-index:60;inline-size:74px!important;min-block-size:100dvh!important;padding:14px 9px!important;overflow:visible;background:var(--navy)!important;box-shadow:2px 0 14px #17233a1f}
+body.ops-compact-sidebar main{inline-size:calc(100% - 74px)!important;margin-left:74px!important;padding-inline:clamp(12px,2.5vw,24px)!important}
+body.ops-compact-sidebar .logo{padding:0 0 18px!important;justify-content:center!important}.responsive-nav-toggle{display:none}
+body.ops-compact-sidebar .responsive-nav-toggle{display:grid;place-items:center;inline-size:42px;block-size:42px;margin:0 auto 10px;border-radius:10px;background:#1d3155;color:#fff;font-size:20px}
+body.ops-compact-sidebar .logo>span:last-child,body.ops-compact-sidebar .sidebar-folder-toggle span,body.ops-compact-sidebar .sidebar-folder-toggle b{display:none!important}
+/* The menu heading has no useful meaning in the icon rail and was the text
+   clipped underneath the compact sidebar. */
+body.ops-compact-sidebar .sidebar-menu-label{display:none!important}
+body.ops-compact-sidebar .sidebar nav{display:grid!important;gap:7px!important;grid-template-columns:1fr!important}
+body.ops-compact-sidebar .sidebar .nav,body.ops-compact-sidebar .sidebar-folder-toggle{display:grid!important;place-items:center!important;inline-size:100%!important;min-inline-size:0!important;padding:11px 4px!important;text-align:center!important;font-size:0!important}
+body.ops-compact-sidebar .sidebar .nav i,body.ops-compact-sidebar .sidebar-folder-toggle i{display:grid!important;place-items:center!important;inline-size:25px!important;block-size:25px!important;margin:0!important;background:transparent!important;color:inherit!important;font-size:18px!important;box-shadow:none!important}
+body.ops-compact-sidebar .sidebar-folder-submenu{display:none!important}
+body.ops-compact-sidebar .side-bottom{display:grid!important;gap:7px!important;margin-top:auto!important}
+body.ops-compact-sidebar.ops-sidebar-open::after{content:"";position:fixed;inset:0;z-index:55;background:#07122666}
+/* Keep navigation a compact drawer, not a second full-width page. */
+body.ops-compact-sidebar.ops-sidebar-open .sidebar{inline-size:min(260px,calc(100vw - 74px))!important;overflow-y:auto!important;background:#fff!important;color:#243b5a!important;box-shadow:8px 0 28px #0d1b3552}
+body.ops-compact-sidebar.ops-sidebar-open .logo{justify-content:flex-start!important;padding:0 8px 20px!important}
+body.ops-compact-sidebar.ops-sidebar-open .logo>span:last-child{display:inline!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-menu-label{display:block!important;margin:2px 8px 8px!important;padding:8px 0!important;color:#7183a0!important;font-size:10px!important;letter-spacing:.1em!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-toggle{display:flex!important;place-items:initial!important;gap:10px!important;padding:9px 10px!important;font-size:14px!important;text-align:left!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-toggle span,body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-toggle b{display:inline!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-toggle span{flex:1}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar .nav{display:flex!important;place-items:initial!important;gap:9px!important;padding:10px!important;font-size:13px!important;text-align:left!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar .nav i{inline-size:20px!important;block-size:auto!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-submenu{display:grid!important;margin-left:28px!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-submenu .nav{padding:8px 9px!important;font-size:12px!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar .nav,body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-toggle{color:#324b70!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar .nav.active{background:#eaf1ff!important;color:#1e57bd!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar .nav:hover,body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-toggle:hover{background:#f1f5fb!important}
+@media(max-width:430px){
+body.ops-compact-sidebar .sidebar{inline-size:64px!important;padding-inline:7px!important}
+body.ops-compact-sidebar main{inline-size:calc(100% - 64px)!important;margin-left:64px!important;padding-inline:10px!important}
+body.ops-compact-sidebar .responsive-nav-toggle{inline-size:38px;block-size:38px}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar{inline-size:min(238px,calc(100vw - 64px))!important;padding-inline:10px!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar .nav{padding:9px 8px!important;font-size:12px!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-toggle{padding:9px 8px!important;font-size:13px!important}
+body.ops-compact-sidebar.ops-sidebar-open .sidebar-folder-submenu{margin-left:18px!important}
+}
+
+/* Stable action-column sizing: table rows may scroll horizontally in their
+   own wrapper, but Edit and Hapus must always remain side by side. */
+.server-row-actions{display:inline-flex!important;align-items:center!important;justify-content:flex-end!important;gap:7px!important;min-inline-size:146px!important;white-space:nowrap!important}
+#serverRows td:last-child{min-inline-size:154px!important;white-space:nowrap!important}
+.server-row-actions button{inline-size:auto!important;min-inline-size:62px!important;min-block-size:36px!important;margin:0!important}
+/* Category chips are a single label; wrapping “Lain-lain” made one record
+   look like duplicate text in narrow cells. */
+.work-category{display:inline-flex!important;inline-size:max-content!important;white-space:nowrap!important;overflow-wrap:normal!important}
+@media(max-width:430px){
+  .server-row-actions{min-inline-size:132px!important;gap:5px!important}
+  #serverRows td:last-child{min-inline-size:140px!important}
+  .server-row-actions button{min-inline-size:58px!important;font-size:11px!important}
+}

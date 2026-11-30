@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "mysql2": "^3.24.6"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

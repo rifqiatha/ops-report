@@ -1,3 +1,7 @@
 .openai/site-state.json
 node_modules/
 *.tar.gz
+data/
+.env
+.env.*
+!.env.example

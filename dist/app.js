@@ -2,13 +2,50 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const data={attendance:[['Rifqi Muhammad A','16 Nov 2026','08:03','17:12','Hadir'],['Yuna Sukmana','16 Nov 2026','07:56','17:05','Hadir'],['Andi Pratama','16 Nov 2026','08:19','—','Terlambat']],work:[['16 Nov 2026','IP-PBX','Pemeriksaan telepon ruang 102','Suara terputus saat panggilan internal','Restart ONT/router dan koneksi kembali normal'],['15 Nov 2026','Lain-lain','Instalasi driver printer','Printer laptop BTS Pajak belum terdeteksi','Instalasi driver terbaru dan uji cetak'],['14 Nov 2026','Lain-lain','Pengecekan token charger mobil','Pengisian token operasional','Pengisian berhasil, daya tercatat 103,8 kWh']],server:[['16/11/2026','Lantai 5','09:15','24°C','48%','Normal','RA'],['16/11/2026','R.610 Kaca','09:18','23°C','49%','Normal','RA'],['15/11/2026','Lantai 5','09:10','24°C','48%','Normal','RA']],reimburse:[['RB-2026-032','15 Nov 2026','Rifqi Muhammad Athallah','Galon & jilid dokumen','Rp108.000','Menunggu'],['RB-2026-031','11 Nov 2026','Andi Pratama','Perlengkapan jaringan','Rp375.000','Disetujui']],request:[['PB-2026-019','15 Nov 2026','Toner HP 85A','2 pcs','Operasional printer','Menunggu'],['PB-2026-018','10 Nov 2026','Kabel LAN Cat6','1 box','Persediaan IT','Disetujui']]};
 let uploadedParaf='';
 try{const saved=JSON.parse(localStorage.getItem('ops-report-data'));if(saved)Object.assign(data,saved)}catch(e){}
-const persist=()=>localStorage.setItem('ops-report-data',JSON.stringify(data));
+// Penyimpanan cache browser bersifat pelengkap; database lokal tetap sumber
+// utama. Lampiran gambar base64 dapat melewati kuota browser, sehingga jangan
+// biarkan kegagalan cache menghentikan render atau navigasi aplikasi.
+let persist=()=>{try{localStorage.setItem('ops-report-data',JSON.stringify(data));}catch(error){if(error?.name==='QuotaExceededError'){document.documentElement.dataset.cacheLimited='1';return false;}return false;}return true;};
+/* Satu aturan label untuk sinkron Sheets lama, cache browser, Absensi, dan
+   Lemburan. Warna baris sudah menyatakan jenis hari, sehingga prefiks kategori
+   tidak boleh tercetak sebagai bagian dari alasan. */
+function compactCalendarLabel(value){
+  value=String(value??'').replace(/^\s*libur\s*&\s*cuti\s+bersama\s*(?:[-\u2013\u2014]\s*)?/i,'');
+  return String(value??'').replace(/^\s*(?:libur\s+nasional|cuti\s+bersama)\s*(?:[—–-]\s*)?/i,'').replace(/Hari Raya Waisak\s+2570\s+BE/ig,'Hari Raya Waisak 2570').trim();
+}
+function sanitizeCalendarPrintMarkup(markup){
+  return String(markup??'')
+    .replace(/\b(?:LIBUR\s+NASIONAL|CUTI\s+BERSAMA)\s*(?:[—–-]\s*)?/gi,'')
+    .replace(/Hari\s+Raya\s+Waisak\s+2570\s+BE/gi,'Hari Raya Waisak 2570');
+}
+function compactCalendarValue(value){
+  if(Array.isArray(value))return value.map(compactCalendarValue);
+  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,compactCalendarValue(item)]));
+  return typeof value==='string'?compactCalendarLabel(value):value;
+}
+function normalizeStoredCalendarLabels(){
+  if(Array.isArray(data.server))data.server.forEach(row=>{if(Array.isArray(row))row[5]=compactCalendarLabel(row[5]);});
+  if(Array.isArray(data.attendance))data.attendance.forEach(row=>{if(Array.isArray(row))for(let index=2;index<row.length;index++)row[index]=compactCalendarLabel(row[index]);});
+  ['ops-monthly-day-details','ops-attendance-day-markers','ops-overtime-notes','ops-report-data'].forEach(key=>{
+    try{const raw=localStorage.getItem(key);if(!raw)return;const parsed=JSON.parse(raw),clean=compactCalendarValue(parsed);localStorage.setItem(key,JSON.stringify(clean));}catch{}
+  });
+}
+normalizeStoredCalendarLabels();
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const status=s=>`<span class="status ${['Disetujui','Hadir','Normal'].includes(s)?'done':'pending'}">${esc(s)}</span>`;const paraf=v=>String(v).startsWith('data:image')?`<img class="paraf-img" src="${v}" alt="Paraf">`:esc(v);const edit=(m,i)=>`<button class="edit-row" data-edit="${m}:${i}">Edit</button>`;
 function render(){
- $('#attendanceRows').innerHTML=data.attendance.map((r,i)=>`<tr>${r.slice(0,4).map(x=>`<td>${esc(x)}</td>`).join('')}<td>${status(r[4])}</td><td>${edit('attendance',i)}</td></tr>`).join('');
- $('#workRows').innerHTML=data.work.map((r,i)=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}<td>${edit('work',i)} <button class="text-btn print-row" data-print="work">⎙</button></td></tr>`).join('');
- $('#serverRows').innerHTML=data.server.map((r,i)=>`<tr>${r.map((x,n)=>`<td>${n===5?status(x):n===6?paraf(x):esc(x)}</td>`).join('')}<td>${edit('server',i)}</td></tr>`).join('');
- ['reimburse','request'].forEach(k=>$('#'+k+'Rows').innerHTML=data[k].map((r,i)=>`<tr>${r.map((x,n)=>`<td>${n===r.length-1?status(x):esc(x)}</td>`).join('')}<td>${edit(k,i)} <button class="text-btn print-row" data-print="${k}">⎙</button></td></tr>`).join(''));
+ // Beberapa modul bersifat opsional dan dapat mengganti DOM ketika halaman
+ // dokumen dibuka. Jangan biarkan satu target yang tidak ada menghentikan
+ // seluruh dashboard, sidebar, atau responsivitas aplikasi.
+ const renderTargets=['#attendanceRows','#workRows','#serverRows','#reimburseRows','#requestRows','#activity','#monthlyTemperatureRows','#monthlyWorkRows'];
+ if(renderTargets.some(selector=>!$(selector)))return;
+ // Renderer awal cukup membangun halaman pertama. Paginator modul kemudian
+ // menggambar hasil filter; membangun ribuan baris pada setiap render membuat
+ // startup dan penyimpanan terasa sangat lambat.
+ const firstPage=rows=>rows.slice(0,15);
+ $('#attendanceRows').innerHTML=firstPage(data.attendance).map((r,i)=>`<tr>${r.slice(0,4).map(x=>`<td>${esc(x)}</td>`).join('')}<td>${status(r[4])}</td><td>${edit('attendance',i)}</td></tr>`).join('');
+ $('#workRows').innerHTML=firstPage(data.work).map((r,i)=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}<td>${edit('work',i)} <button class="text-btn print-row" data-print="work">⎙</button></td></tr>`).join('');
+ $('#serverRows').innerHTML=firstPage(data.server).map((r,i)=>`<tr>${r.map((x,n)=>`<td>${n===5?status(x):n===6?paraf(x):esc(x)}</td>`).join('')}<td>${edit('server',i)}</td></tr>`).join('');
+ ['reimburse','request'].forEach(k=>$('#'+k+'Rows').innerHTML=firstPage(data[k]).map((r,i)=>`<tr>${r.map((x,n)=>`<td>${n===r.length-1?status(x):esc(x)}</td>`).join('')}<td>${edit(k,i)} <button class="text-btn print-row" data-print="${k}">⎙</button></td></tr>`).join(''));
  $('#activity').innerHTML=data.work.slice(0,3).map((r,i)=>`<div class="activity-item"><span class="activity-icon">${i===0?'☎':i===1?'▣':'⚡'}</span><div><b>${esc(r[2])}</b><span>${esc(r[1])} · ${esc(r[0])}</span></div></div>`).join('');renderMonthly();
 }
 function renderMonthly(){const readings={};data.server.forEach(r=>{const d=Number(r[0].split('/')[0]);if(!readings[d])readings[d]=r});const names=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];$('#monthlyTemperatureRows').innerHTML=Array.from({length:30},(_,i)=>{const d=i+1,date=new Date(2026,10,i+1),weekend=[0,6].includes(date.getDay()),r=readings[d];return `<tr class="${weekend&&!r?'weekend':''} ${r?'has-reading':''}"><td>${d}</td><td>${String(d).padStart(2,'0')}/11/2026</td><td>${names[date.getDay()]}, ${d} November 2026</td>${r?`<td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td>✓</td><td></td><td>${paraf(r[6])}</td>`:'<td></td><td></td><td></td><td></td><td></td><td></td><td></td>'}</tr>`}).join('');$('#monthlyWorkRows').innerHTML=data.work.map(r=>`<tr><td>Nov26</td>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('');const bad=data.server.filter(r=>r[5]!=='Normal');$('#monthlyNotes').innerHTML=bad.length?bad.map(r=>`<li>${esc(r[0])} · ${esc(r[1])}: ${esc(r[5])}</li>`).join(''):'<li>Seluruh hasil pengecekan dalam kondisi normal.</li><li>—</li><li>—</li>'}
@@ -31,7 +68,9 @@ detailedMonthlyReport();
 function upgradeDocumentEditor(){const full=$('#monthlyFull'),report=$('#monthlyDetailedDocument'),bar=full?.querySelector('.detailed-editor');if(!full||!report||!bar||$('#wordToolbar'))return;report.contentEditable='true';report.setAttribute('spellcheck','true');bar.insertAdjacentHTML('afterbegin',`<div id="wordToolbar" class="word-toolbar"><label>Periode <select id="reportMonth">${['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'].map(m=>`<option ${m==='September'?'selected':''}>${m}</option>`).join('')}</select><select id="reportYear">${[2025,2026,2027,2028].map(y=>`<option ${y===2026?'selected':''}>${y}</option>`).join('')}</select></label><span></span><button type="button" data-command="bold"><b>B</b></button><button type="button" data-command="italic"><i>I</i></button><button type="button" data-command="underline"><u>U</u></button><button type="button" data-command="justifyLeft">≡</button><button type="button" data-command="insertUnorderedList">• List</button><button type="button" data-action="heading">+ Judul</button><button type="button" data-action="paragraph">+ Teks</button><button type="button" data-action="table">+ Tabel</button><button type="button" data-action="photo">+ Foto</button><button type="button" data-action="page">+ Halaman</button><button type="button" data-action="toc">↻ Daftar isi</button><input id="wordImageUpload" type="file" accept="image/*" hidden></div>`);const period=()=>`${$('#reportMonth').value.toUpperCase()} ${$('#reportYear').value}`;const saveRange=()=>{const s=getSelection();if(s?.rangeCount)full._range=s.getRangeAt(0)};full.addEventListener('mouseup',saveRange);full.addEventListener('keyup',saveRange);const insert=html=>{report.focus();const r=full._range;if(r){r.deleteContents();r.insertNode(r.createContextualFragment(html));r.collapse(false)}else report.insertAdjacentHTML('beforeend',html);numberPages()};const numberPages=()=>report.querySelectorAll('.formal-page').forEach((p,i)=>{p.draggable=true;p.dataset.page=i+1;const f=p.querySelector('footer');if(f)f.textContent=`${i+1} | Page`});const refreshToc=()=>{const list=[...report.querySelectorAll('.section-heading, .formal-page h3')].filter(h=>!h.closest('.cover-page')&&!h.closest('.intro-page')).map(h=>{const pg=h.closest('.formal-page')?.dataset.page||'';return `${h.textContent.trim()} <span>${pg}</span>`}).join('<br>');const toc=[...report.querySelectorAll('.toc')][0];if(toc)toc.innerHTML=list||'Belum ada judul bagian.';toast('Daftar isi diperbarui sesuai urutan halaman.');};const setPeriod=()=>{report.querySelectorAll('.cover-period').forEach(x=>x.textContent=period());report.querySelectorAll('.formal-page h1+h2').forEach(x=>x.textContent=period())};bar.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>{report.focus();document.execCommand(b.dataset.command,false,null);saveRange()});bar.querySelector('[data-action="heading"]').onclick=()=>insert('<h2 class="section-heading">JUDUL BAGIAN BARU</h2><div class="formal-underline left"></div>');bar.querySelector('[data-action="paragraph"]').onclick=()=>insert('<p>Masukkan teks laporan di sini.</p>');bar.querySelector('[data-action="table"]').onclick=()=>insert('<table class="formal-table"><tbody><tr><th>Kolom 1</th><th>Kolom 2</th><th>Kolom 3</th></tr><tr><td>Data</td><td>Data</td><td>Data</td></tr></tbody></table>');bar.querySelector('[data-action="photo"]').onclick=()=>$('#wordImageUpload').click();bar.querySelector('[data-action="page"]').onclick=()=>{report.insertAdjacentHTML('beforeend','<section class="formal-page"><h2 class="section-heading">HALAMAN BARU</h2><div class="formal-underline left"></div><p>Masukkan isi laporan di sini.</p><footer></footer></section>');numberPages()};bar.querySelector('[data-action="toc"]').onclick=refreshToc;$('#reportMonth').onchange=setPeriod;$('#reportYear').onchange=setPeriod;$('#wordImageUpload').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>insert(`<figure class="user-photo"><img src="${r.result}"><figcaption>Gambar / keterangan</figcaption></figure>`);r.readAsDataURL(f)};let dragging=null;report.addEventListener('dragstart',e=>{const p=e.target.closest('.formal-page');if(p){dragging=p;p.classList.add('dragging')}});report.addEventListener('dragover',e=>{e.preventDefault();const p=e.target.closest('.formal-page');if(p&&dragging&&p!==dragging){const rect=p.getBoundingClientRect();p.parentNode.insertBefore(dragging,e.clientY<rect.top+rect.height/2?p:p.nextSibling)}});report.addEventListener('dragend',()=>{dragging?.classList.remove('dragging');dragging=null;numberPages();refreshToc()});numberPages();refreshToc();setPeriod()}
 setTimeout(upgradeDocumentEditor,0);
 function wordLikeControls(){const full=$('#monthlyFull'),report=$('#monthlyDetailedDocument'),toolbar=$('#wordToolbar');if(!full||!report||!toolbar||toolbar.dataset.wordReady)return;toolbar.dataset.wordReady='1';report.querySelectorAll('.image-slot').forEach(slot=>{if(!slot.querySelector('img.uploaded'))slot.remove();else slot.querySelector('label')?.remove()});toolbar.querySelector('[data-command="justifyLeft"]')?.insertAdjacentHTML('afterend','<button type="button" data-align="center" title="Center (Ctrl+E)">≡</button><button type="button" data-align="right" title="Right (Ctrl+R)">≡</button><button type="button" data-align="justify" title="Justify (Ctrl+J)">☰</button>');toolbar.querySelector('[data-action="photo"]')?.replaceWith(Object.assign(document.createElement('button'),{type:'button',textContent:'↑ Unggah',dataset:{action:'upload-menu'}}));full.insertAdjacentHTML('beforeend','<div id="uploadToPage" class="upload-page-modal hidden"><div class="upload-page-card"><button type="button" class="upload-close">×</button><h3>Unggah gambar ke halaman</h3><p>Pilih halaman tujuan, kemudian pilih file gambar.</p><label>Halaman<select id="uploadTargetPage"></select></label><label class="upload-file-label">Pilih gambar<input id="uploadToTarget" type="file" accept="image/*"></label><button class="primary" id="confirmPageUpload" type="button">Tambahkan ke halaman</button></div></div>');const modal=$('#uploadToPage'),target=$('#uploadTargetPage'),file=$('#uploadToTarget');const open=()=>{target.innerHTML=[...report.querySelectorAll('.formal-page')].map((p,i)=>`<option value="${i}">Halaman ${i+1} — ${(p.querySelector('h1,h2,h3')?.textContent||'Dokumen').trim().slice(0,40)}</option>`).join('');modal.classList.remove('hidden')};toolbar.querySelector('[data-action="upload-menu"]').onclick=open;modal.querySelector('.upload-close').onclick=()=>modal.classList.add('hidden');modal.onclick=e=>{if(e.target===modal)modal.classList.add('hidden')};$('#confirmPageUpload').onclick=()=>{const f=file.files[0],page=report.querySelectorAll('.formal-page')[Number(target.value)];if(!f||!page)return toast('Pilih gambar terlebih dahulu.');const reader=new FileReader();reader.onload=()=>{page.insertAdjacentHTML('beforeend',`<figure class="user-photo"><img src="${reader.result}"><figcaption contenteditable="true">Keterangan gambar</figcaption></figure>`);modal.classList.add('hidden');file.value='';toast('Gambar ditambahkan ke halaman '+(Number(target.value)+1)+'.')};reader.readAsDataURL(f)};const align={e:'justifyCenter',j:'justifyFull',l:'justifyLeft',r:'justifyRight'};toolbar.querySelectorAll('[data-align]').forEach(b=>b.onclick=()=>{report.focus();document.execCommand('justify'+b.dataset.align[0].toUpperCase()+b.dataset.align.slice(1),false,null)});document.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey)return;const cmd=align[e.key.toLowerCase()];if(cmd&&report.contains(getSelection()?.anchorNode)){e.preventDefault();document.execCommand(cmd,false,null)}})}
-setTimeout(wordLikeControls,20);
+// Editor dokumen bersifat opsional. Kesalahan pada kontrol tambahan tidak boleh
+// menghentikan dashboard atau layout responsif halaman utama.
+setTimeout(()=>{if(!$('#monthly.active-page'))return;try{wordLikeControls()}catch(error){console.warn('Kontrol editor dokumen tidak dapat dimuat.',error)}},20);
 setTimeout(()=>{$$('#wordToolbar [data-align]').forEach(b=>b.onclick=()=>{const report=$('#monthlyDetailedDocument');report?.focus();document.execCommand(({center:'justifyCenter',right:'justifyRight',justify:'justifyFull'})[b.dataset.align],false,null)})},80);
 function enableDataManagement(){const baseRender=render;render=()=>{persist();baseRender();document.querySelectorAll('[data-edit]').forEach(b=>{if(b.nextElementSibling?.matches('[data-delete]'))return;const [m,i]=b.dataset.edit.split(':');b.insertAdjacentHTML('afterend',` <button class="delete-row" data-delete="${m}:${i}" title="Hapus data ini">Hapus</button>`)});$$('.report-page[data-module]').forEach(page=>{const m=page.dataset.module,title=page.querySelector('.section-title');if(title&&!title.querySelector(`[data-delete-all="${m}"]`))title.insertAdjacentHTML('beforeend',`<button class="delete-all" data-delete-all="${m}">Hapus semua</button>`)});};render();document.addEventListener('click',e=>{const one=e.target.closest('[data-delete]');if(one){const [m,i]=one.dataset.delete.split(':');if(confirm('Hapus data ini? Tindakan tidak dapat dibatalkan.')){data[m].splice(Number(i),1);render();toast('Data berhasil dihapus.')}return}const all=e.target.closest('[data-delete-all]');if(all){const m=all.dataset.deleteAll;if(confirm(`Hapus seluruh data ${m}? Tindakan tidak dapat dibatalkan.`)){data[m]=[];render();toast('Semua data berhasil dihapus.')}}});const file=$('.import input');if(!file)return;file.onchange=e=>{const upload=e.target.files[0];if(!upload)return;if(!window.XLSX){toast('Pustaka Excel belum siap. Periksa koneksi internet lalu coba lagi.');return}const r=new FileReader();r.onload=()=>{try{const wb=XLSX.read(r.result,{type:'array',raw:false});const sheet=wb.Sheets[wb.SheetNames[0]],rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false});const header=rows.findIndex(row=>row.some(v=>String(v).trim().toLowerCase()==='record date'));if(header<0)throw new Error('Kolom Record Date tidak ditemukan.');const h=rows[header].map(v=>String(v).trim().toLowerCase()),nameI=h.indexOf('first name'),dateI=h.indexOf('record date'),inI=h.indexOf('earliest time'),outI=h.indexOf('latest time');const parsed=rows.slice(header+1).map(row=>{const name=String(row[nameI]||'').trim(),date=String(row[dateI]||'').trim(),come=String(row[inI]||'').trim(),leave=String(row[outI]||'').trim();if(!name||!date)return null;const iso=/^\d{4}-\d{2}-\d{2}$/.test(date)?date:date;const time=v=>v?String(v).slice(0,5):'—';const late=come&&come.slice(0,5)>'08:15'?'Terlambat':'Hadir';return [name,human(iso),time(come),time(leave),come||leave?late:'Tidak hadir']}).filter(Boolean);if(!parsed.length)throw new Error('Tidak ada baris absensi yang dapat dibaca.');data.attendance=parsed;render();toast(`${parsed.length} baris absensi berhasil diimpor dari ${upload.name}.`)}catch(err){toast('Gagal impor: '+err.message)}finally{e.target.value=''}};r.readAsArrayBuffer(upload)}}
 enableDataManagement();
@@ -54,7 +93,7 @@ queueMicrotask(installSharedSignatures);
 function installEnhancedDocsWorkspace(){const full=$('#monthlyFull'),report=$('#monthlyDetailedDocument'),bar=$('#docsMenuBar'),toolbar=$('#wordToolbar');if(!full||!report||!bar||full.dataset.enhanced)return;full.dataset.enhanced='1';full.classList.add('docs-enhanced');bar.insertAdjacentHTML('afterend','<div id="docsRuler" class="docs-ruler" aria-label="Penggaris dokumen"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span></div>');const outline=document.createElement('aside');outline.id='docsOutline';outline.className='docs-outline';outline.innerHTML='<div><b>Outline dokumen</b><button type="button" title="Tutup outline">×</button></div><nav></nav>';report.before(outline);const refreshOutline=()=>{outline.querySelector('nav').innerHTML=[...report.querySelectorAll('h1,h2.section-heading,h3')].map((h,i)=>{h.id=h.id||'heading-'+i;return `<button type="button" data-jump="${h.id}" class="level-${h.tagName.toLowerCase()}">${h.textContent.trim().slice(0,48)}</button>`}).join('')||'<small>Tambahkan judul untuk membentuk outline.</small>'};refreshOutline();outline.onclick=e=>{if(e.target.matches('[data-jump]'))document.getElementById(e.target.dataset.jump)?.scrollIntoView({behavior:'smooth',block:'center'});if(e.target.closest('button[title]'))outline.classList.add('hidden')};toolbar.insertAdjacentHTML('afterbegin','<div class="toolbar-group docs-zoom"><select id="docsZoom" aria-label="Zoom"><option value=".85">85%</option><option value="1" selected>100%</option><option value="1.1">110%</option><option value="1.25">125%</option></select></div>');$('#docsZoom').onchange=e=>{report.style.setProperty('--paper-zoom',e.target.value);report.style.transform=`scale(${e.target.value})`;report.style.transformOrigin='top center';report.style.marginBottom=`${(Number(e.target.value)-1)*1040}px`};const choices={File:[['Simpan','save'],['Cetak','print'],['Halaman baru','page'],['Kembali ke template','reset']],Edit:[['Urungkan','undo'],['Ulangi','redo'],['Pilih semua','select'],['Cari & ganti','find']],Tampilan:[['Tampilkan outline','outline'],['Tampilkan penggaris','ruler'],['Mode fokus','focus']],Sisipkan:[['Judul','heading'],['Paragraf','paragraph'],['Tabel','table'],['Gambar','photo'],['Garis horizontal','rule'],['Batas halaman','page'],['Daftar isi','toc']],Format:[['Tebal','bold'],['Miring','italic'],['Garis bawah','underline'],['Rata kiri','justifyLeft'],['Tengah','justifyCenter'],['Rata kanan','justifyRight'],['Justify','justifyFull'],['Daftar berpoin','insertUnorderedList'],['Daftar bernomor','insertOrderedList']],Alat:[['Jumlah kata','words'],['Perbarui outline','outlineRefresh'],['Perbarui daftar isi','toc'],['Paraf & tanda tangan','signatures']],Bantuan:[['Pintasan keyboard','shortcuts'],['Panduan tabel','tableHelp']]};let panel=$('#docsActions');if(!panel){panel=document.createElement('div');panel.id='docsActions';panel.className='docs-actions hidden';bar.appendChild(panel)}const run=a=>{const cmd=['undo','redo','bold','italic','underline','justifyLeft','justifyCenter','justifyRight','justifyFull','insertUnorderedList','insertOrderedList'].includes(a)?a:null;if(cmd){report.focus();document.execCommand(cmd,false,null)}else if(a==='save')$('#saveDetailedReport')?.click();else if(a==='print')bar.querySelector('.docs-print')?.click();else if(a==='page')toolbar.querySelector('[data-action="page"]')?.click();else if(a==='heading'||a==='paragraph'||a==='table'||a==='photo')toolbar.querySelector(`[data-action="${a}"]`)?.click();else if(a==='rule'){document.execCommand('insertHorizontalRule');}else if(a==='toc')toolbar.querySelector('[data-action="toc"]')?.click();else if(a==='outline'){outline.classList.toggle('hidden')}else if(a==='ruler')$('#docsRuler')?.classList.toggle('hidden');else if(a==='focus')document.body.classList.toggle('document-focus');else if(a==='outlineRefresh'){refreshOutline();toast('Outline dokumen diperbarui.')}else if(a==='signatures'){show('settings');setTimeout(()=>$('#signatureManager')?.scrollIntoView({behavior:'smooth'}),100)}else if(a==='select'){const r=document.createRange(),s=getSelection();r.selectNodeContents(report);s.removeAllRanges();s.addRange(r)}else if(a==='find'){const find=prompt('Cari teks:'),replace=find!==null?prompt('Ganti dengan:',''):null;if(find&&replace!==null){report.innerHTML=report.innerHTML.split(find).join(replace);toast('Teks diperbarui.')}}else if(a==='words'){toast(`Jumlah kata: ${report.innerText.trim().split(/\s+/).filter(Boolean).length}`)}else if(a==='shortcuts'){toast('Ctrl+B tebal · Ctrl+I miring · Ctrl+U garis bawah · Ctrl+E tengah · Ctrl+J justify · Tab berpindah sel.')}else if(a==='tableHelp'){toast('Klik sel tabel untuk menampilkan operasi tambah/hapus baris & kolom, gabungkan, dan pisahkan sel.')}else if(a==='reset')confirm('Kembalikan dokumen ke template?')&&$('#resetDetailedReport')?.click();refreshOutline();panel.classList.add('hidden')};bar.querySelectorAll('[data-docs-menu]').forEach(b=>{if(b.dataset.docsMenu==='Print')return;b.onclick=e=>{e.stopPropagation();const list=choices[b.dataset.docsMenu]||[];panel.innerHTML=list.map(([label,a])=>`<button type="button" data-doc-action="${a}">${label}</button>`).join('');const r=b.getBoundingClientRect(),h=bar.getBoundingClientRect();panel.style.left=(r.left-h.left)+'px';panel.classList.remove('hidden')}});panel.onclick=e=>e.target.dataset.docAction&&run(e.target.dataset.docAction);document.addEventListener('click',e=>{if(!bar.contains(e.target))panel.classList.add('hidden')});report.addEventListener('contextmenu',e=>{const cell=e.target.closest('td,th');if(!cell)return;e.preventDefault();const old=$('#sheetContext');old?.remove();const menu=document.createElement('div');menu.id='sheetContext';menu.className='sheet-context';menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';menu.innerHTML='<b>Operasi tabel</b><button data-proxy="rowAbove">Sisipkan baris di atas</button><button data-proxy="rowBelow">Sisipkan baris di bawah</button><button data-proxy="colLeft">Sisipkan kolom kiri</button><button data-proxy="colRight">Sisipkan kolom kanan</button><button data-proxy="merge">Gabungkan sel</button><button data-proxy="deleteRow">Hapus baris</button><button data-proxy="deleteCol">Hapus kolom</button>';document.body.appendChild(menu);menu.onclick=x=>{const action=x.target.dataset.proxy;if(action){document.querySelector(`.table-tools [data-table="${action}"]`)?.click();menu.remove()}};setTimeout(()=>document.addEventListener('click',()=>menu.remove(),{once:true}),0)});}
 queueMicrotask(installEnhancedDocsWorkspace);
 function stabilizeDocsLayout(){const full=$('#monthlyFull'),bar=$('#docsMenuBar'),outline=$('#docsOutline'),ruler=$('#docsRuler');if(!full||!bar||full.dataset.stableLayout)return;full.dataset.stableLayout='1';outline?.classList.add('hidden');ruler?.classList.add('hidden');bar.querySelector('.docs-menu-popup')?.remove();const oldMenus=bar.querySelector('.docs-menus');if(!oldMenus)return;const menus=oldMenus.cloneNode(true);oldMenus.replaceWith(menus);const panel=$('#docsActions');const report=$('#monthlyDetailedDocument');const actions={File:[['Simpan perubahan','save'],['Cetak dokumen','print'],['Halaman baru','page'],['Kembalikan template','reset']],Edit:[['Urungkan','undo'],['Ulangi','redo'],['Pilih semua','select'],['Cari & ganti','find']],Tampilan:[['Tampilkan outline','outline'],['Tampilkan penggaris','ruler'],['Mode fokus','focus']],Sisipkan:[['Judul','heading'],['Teks','paragraph'],['Tabel','table'],['Foto','photo'],['Garis horizontal','rule'],['Halaman baru','page'],['Daftar isi','toc']],Format:[['Tebal','bold'],['Miring','italic'],['Garis bawah','underline'],['Rata kiri','justifyLeft'],['Tengah','justifyCenter'],['Rata kanan','justifyRight'],['Justify','justifyFull'],['Daftar berpoin','insertUnorderedList'],['Daftar bernomor','insertOrderedList']],Alat:[['Jumlah kata','words'],['Perbarui outline','outlineRefresh'],['Perbarui daftar isi','toc'],['Paraf & tanda tangan','signatures']],Bantuan:[['Pintasan keyboard','shortcuts'],['Panduan tabel','tableHelp']]};const invoke=a=>{if(['undo','redo','bold','italic','underline','justifyLeft','justifyCenter','justifyRight','justifyFull','insertUnorderedList','insertOrderedList'].includes(a)){report.focus();document.execCommand(a,false,null)}else if(a==='save')$('#saveDetailedReport')?.click();else if(a==='print')bar.querySelector('.docs-print')?.click();else if(a==='page'||a==='heading'||a==='paragraph'||a==='table'||a==='photo')toolbar.querySelector(`[data-action="${a==='page'?'page':a}"]`)?.click();else if(a==='rule'){report.focus();document.execCommand('insertHorizontalRule')}else if(a==='toc')toolbar.querySelector('[data-action="toc"]')?.click();else if(a==='outline')outline?.classList.toggle('hidden');else if(a==='ruler')ruler?.classList.toggle('hidden');else if(a==='focus')document.body.classList.toggle('document-focus');else if(a==='select'){const r=document.createRange(),s=getSelection();r.selectNodeContents(report);s.removeAllRanges();s.addRange(r)}else if(a==='find'){const f=prompt('Cari teks:'),g=f!==null?prompt('Ganti dengan:',''):null;if(f&&g!==null)report.innerHTML=report.innerHTML.split(f).join(g)}else if(a==='words')toast(`Jumlah kata: ${report.innerText.trim().split(/\s+/).filter(Boolean).length}`);else if(a==='outlineRefresh'){outline?.querySelector('nav')&&location.reload()}else if(a==='signatures'){show('settings');setTimeout(()=>$('#signatureManager')?.scrollIntoView({behavior:'smooth'}),100)}else if(a==='shortcuts')toast('Ctrl+B tebal · Ctrl+I miring · Ctrl+U garis bawah · Ctrl+E tengah · Ctrl+J justify.');else if(a==='tableHelp')toast('Klik sel tabel untuk operasi tambah/hapus baris atau kolom, merge, dan split.');else if(a==='reset')confirm('Kembalikan dokumen ke template?')&&$('#resetDetailedReport')?.click();panel?.classList.add('hidden')};menus.querySelectorAll('[data-docs-menu]').forEach(b=>{b.onclick=e=>{e.stopPropagation();const list=actions[b.dataset.docsMenu]||[];if(!list.length)return;panel.innerHTML=list.map(([t,a])=>`<button type="button" data-stable-action="${a}">${t}</button>`).join('');const r=b.getBoundingClientRect();panel.style.position='fixed';panel.style.top=(r.bottom+5)+'px';panel.style.left=Math.min(r.left,innerWidth-230)+'px';panel.classList.remove('hidden')}});panel.onclick=e=>e.target.dataset.stableAction&&invoke(e.target.dataset.stableAction)}
-setTimeout(stabilizeDocsLayout,1800);
+setTimeout(()=>{if(!$('#monthly.active-page'))return;try{stabilizeDocsLayout()}catch(error){console.warn('Tata letak editor dokumen tidak dapat distabilkan.',error)}},1800);
 var toolbar;setTimeout(()=>{toolbar=$('#wordToolbar')},1700);
 /* Google Docs-like image selection and proportional resizing. Dimensions are kept inline for save and print. */
 function installDocumentImageResize(){const report=$('#monthlyDetailedDocument');if(!report||report.dataset.imageResizeReady)return;report.dataset.imageResizeReady='1';let selected=null,drag=null;const isDocumentImage=img=>!img.classList.contains('shared-signature')&&!img.classList.contains('paraf-img');const hostFor=img=>img.closest('figure.user-photo,.image-slot');const clear=()=>{selected?.classList.remove('image-selected');selected=null};const decorate=img=>{if(!isDocumentImage(img))return;const host=hostFor(img);if(!host||host.querySelector('.resize-handle'))return;host.classList.add('resizable-image');host.setAttribute('contenteditable','false');for(const dir of ['nw','n','ne','e','se','s','sw','w']){const handle=document.createElement('button');handle.type='button';handle.className=`resize-handle resize-${dir}`;handle.dataset.resize=dir;handle.setAttribute('aria-label',`Ubah ukuran gambar: ${dir}`);host.appendChild(handle)}};const decorateAll=()=>report.querySelectorAll('img').forEach(decorate);const select=img=>{const host=hostFor(img);if(!host)return;clear();selected=host;host.classList.add('image-selected')};report.addEventListener('click',e=>{const img=e.target.closest('img');if(img&&isDocumentImage(img)){e.preventDefault();select(img);return}if(!e.target.closest('.resizable-image'))clear()});report.addEventListener('pointerdown',e=>{const handle=e.target.closest('.resize-handle');if(!handle)return;const host=handle.closest('.resizable-image'),img=host?.querySelector('img');if(!host||!img)return;e.preventDefault();e.stopPropagation();select(img);const rect=img.getBoundingClientRect(),ratio=rect.width/Math.max(rect.height,1);drag={host,img,dir:handle.dataset.resize,startX:e.clientX,startY:e.clientY,startWidth:rect.width,ratio,max:Math.min(680,host.closest('.formal-page')?.clientWidth-60||680)};handle.setPointerCapture?.(e.pointerId)});window.addEventListener('pointermove',e=>{if(!drag)return;const {dir,startX,startY,startWidth,ratio,max,img,host}=drag;let delta=0;if(dir.includes('e'))delta=e.clientX-startX;else if(dir.includes('w'))delta=startX-e.clientX;else if(dir.includes('s'))delta=(e.clientY-startY)*ratio;else if(dir.includes('n'))delta=(startY-e.clientY)*ratio;const width=Math.round(Math.max(90,Math.min(max,startWidth+delta)));img.style.width=width+'px';img.style.height='auto';host.style.width=width+'px'});window.addEventListener('pointerup',()=>{if(drag){toast('Ukuran gambar diperbarui. Klik Simpan perubahan untuk menyimpan.');drag=null}});document.addEventListener('keydown',e=>{if(!selected)return;if(e.key==='Escape')clear();if((e.key==='Delete'||e.key==='Backspace')&&document.activeElement?.tagName!=='INPUT'){e.preventDefault();if(confirm('Hapus gambar yang dipilih?')){selected.remove();clear()}}});document.addEventListener('click',e=>{if(!e.target.closest('#monthlyDetailedDocument')&&!e.target.closest('.resize-handle'))clear()});$('#saveDetailedReport')?.addEventListener('click',()=>{report.querySelectorAll('.resize-handle').forEach(x=>x.remove());report.querySelectorAll('.image-selected').forEach(x=>x.classList.remove('image-selected'));setTimeout(decorateAll,0)},true);decorateAll();new MutationObserver(decorateAll).observe(report,{childList:true,subtree:true})}
@@ -220,7 +259,10 @@ function installSignaturePropagation(){
       ?html.replace(/<div class="signature-space"><\/div>/g,`<div class="signature-space">${image(assets.pelaksana,'Tanda tangan pelaksana')}</div>`)
       :html;
     const printSizing='<style>table img.paraf-img,table img.shared-signature{display:block;width:auto!important;height:auto!important;max-width:12mm!important;max-height:6mm!important;object-fit:contain;margin:auto}table td{height:auto!important;padding:1.2mm!important}table tr{height:auto!important}.signature-space img{display:block;max-width:42mm!important;max-height:16mm!important;width:auto!important;height:auto!important;object-fit:contain;margin:0 auto}</style>';
-    return baseOpenPrintWindow(title,printSizing+signed);
+    // Dokumen lama dapat masih membawa label kategori dari cache/Spreadsheet.
+    // Bersihkan tepat sebelum cetak agar Absensi, Lemburan, dan dokumen lain
+    // selalu memakai alasan singkat yang sama.
+    return baseOpenPrintWindow(title,printSizing+sanitizeCalendarPrintMarkup(signed));
   };
   refresh();
 }
@@ -234,6 +276,9 @@ function installOnePageMonthlyPrintFinal(){
   button.onclick=()=>{
     const copy=sheet.cloneNode(true);
     copy.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'));
+    const textNodes=document.createTreeWalker(copy,NodeFilter.SHOW_TEXT);
+    let textNode;
+    while((textNode=textNodes.nextNode()))textNode.nodeValue=compactCalendarLabel(textNode.nodeValue);
     const table=copy.querySelector('.monthly-table');
     if(table){
       table.querySelector('colgroup')?.remove();
@@ -835,6 +880,7 @@ function openStableMonthlyTemperaturePrint(){
   const sheet=$('#monthlyTemperature'),copy=sheet?.cloneNode(true);
   if(!copy)return;
   copy.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'));
+  copy.querySelectorAll('.temperature-day-reason').forEach(cell=>{const text=compactCalendarLabel(cell.textContent.trim());cell.innerHTML=text?`<strong>${esc(text)}</strong>`:'';});
   const year=Number($('#monthlyYear')?.value||2026),month=Number($('#monthlyMonth')?.value||10);
   const room=$('#monthlyRoom')?.value||'Lantai 5';
   const details=(()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-day-details')||'{}')}catch{return{}}})();
@@ -843,16 +889,26 @@ function openStableMonthlyTemperaturePrint(){
     const date=new Date(year,month,Number(row.dataset.day));
     if([0,6].includes(date.getDay())&&!row.classList.contains('leave-row'))row.classList.add('weekend');
     // Izin mengikuti formulir contoh: digabung dari Jam sampai Kelembaban.
-    if(detail?.note&&row.cells?.[5]){
+    if(detail?.note&&row.cells?.[5]&&!row.querySelector('.temperature-day-reason')){
       row.cells[3].colSpan=3;
-      row.cells[3].textContent=detail.note;
-      row.cells[3].title=detail.note;
+      const note=compactCalendarLabel(detail.note);
+      row.cells[3].textContent=note;
+      row.cells[3].title=note;
       row.cells[4].remove();
       row.cells[4].remove();
       // Hapus nilai lama pada Normal/Abnormal agar alasan izin tidak tercetak dua kali.
       if(row.cells[4])row.cells[4].textContent='';
       if(row.cells[5])row.cells[5].textContent='';
     }
+  });
+  // Lapisan terakhir sebelum cetak: renderer lama tidak boleh meninggalkan
+  // ceklis status bila Jam/Suhu/Kelembaban belum lengkap.
+  copy.querySelectorAll('tr[data-day]').forEach(row=>{
+    if(row.querySelector('.temperature-day-reason')||row.cells.length<9)return;
+    const day=Number(row.dataset.day),key=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const record=data.server.find(item=>String(item?.[1]||'').toLowerCase()===String(room).toLowerCase()&&String(item?.[0]||'').split('/').reverse().join('-')===key);
+    const complete=Boolean(record)&&[record?.[2],record?.[3],record?.[4]].every(value=>String(value||'').trim()!=='');
+    if(!complete){row.cells[6].textContent='';row.cells[7].textContent='';row.cells[8].replaceChildren();}
   });
   const reasons=Object.values(details).map(detail=>detail?.note).filter(Boolean);
   copy.querySelectorAll('.monthly-approval .note-row td:nth-child(2)').forEach(cell=>{
@@ -968,18 +1024,19 @@ function openReimbursementLetter(index,isNew=false){
   const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
   const entry=isNew?null:data.reimburse[index],code=entry?.[0]||`RB-${new Date().getFullYear()}-${String(data.reimburse.length+1).padStart(3,'0')}`,storage='ops-reimbursement-letter';
   const saved=read(storage)[code]||{},today=new Date().toISOString().slice(0,10);
-  const doc={letterDate:today,city:'Jakarta',recipient:'Bapak Yuna Sukmana',requester:entry?.[2]||'Rifqi Muhammad Athallah',position:'Team Management Services',closing:'Demikian hal ini kami laporkan, mohon persetujuan Bapak. Terima kasih atas waktu dan perhatian Bapak.',signLabel:'Hormat Kami,',items:[{name:entry?.[3]||'',quantity:'1 pcs',amount:String(entry?.[4]||'').replace(/[^\d]/g,'')}],...saved};
+  const doc={letterDate:today,city:'Jakarta',recipient:'Bapak Yuna Sukmana',requester:entry?.[2]||'Rifqi Muhammad Athallah',position:'Team Management Services',closing:'Demikian hal ini kami laporkan, mohon persetujuan Bapak. Terima kasih atas waktu dan perhatian Bapak.',signLabel:'Hormat Kami,',status:entry?.[5]||'Menunggu',items:[{name:entry?.[3]||'',quantity:'1 pcs',amount:String(entry?.[4]||'').replace(/[^\d]/g,'')}],...saved};
+  if(!['Menunggu','Disetujui','Ditolak'].includes(doc.status))doc.status='Menunggu';
   if(!doc.items.length)doc.items=[{name:'',quantity:'1 pcs',amount:''}];
   $('#finalReimbursementModal')?.remove();
   const row=(item,n)=>`<tr><td>${n+1}</td><td><input data-rb-name value="${esc(item.name)}" placeholder="Nama barang / biaya"></td><td><input data-rb-quantity value="${esc(item.quantity)}" placeholder="Contoh: 4 pcs"></td><td><input data-rb-amount value="${esc(item.amount)}" inputmode="numeric" placeholder="Nominal"></td><td><button type="button" class="remove-item">Hapus</button></td></tr>`;
-  document.body.insertAdjacentHTML('beforeend',`<div id="finalReimbursementModal" class="modal reimburse-doc-modal"><div class="modal-card"><button class="close" type="button">&times;</button><p class="eyebrow">SURAT PERMOHONAN REIMBURSEMENT</p><h3>${isNew?'Buat Pengajuan Reimbursement':esc(code)}</h3><div class="reimburse-doc-grid"><label>Tanggal surat<input type="date" id="rbLetterDate" value="${esc(doc.letterDate)}"></label><label>Kota surat<input id="rbCity" value="${esc(doc.city)}"></label><label>Kepada Yth.<input id="rbRecipient" value="${esc(doc.recipient)}"></label><label>Nama pemohon / penandatangan<input id="rbRequester" value="${esc(doc.requester)}"></label><label>Jabatan / unit kerja<input id="rbPosition" value="${esc(doc.position)}"></label><label>Label tanda tangan<input id="rbSignLabel" value="${esc(doc.signLabel)}"></label><label class="full">Teks penutup<textarea id="rbClosing" rows="2">${esc(doc.closing)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian pengeluaran</b><small>Isi Nama, Jumlah, dan Harga sesuai bukti transaksi.</small></div><button type="button" class="outline" id="rbAdd">+ Tambah item</button></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Nama</th><th>Jumlah</th><th>Harga</th><th></th></tr></thead><tbody id="rbItems">${doc.items.map(row).join('')}</tbody></table></div></section><div class="reimburse-doc-actions"><button type="button" class="outline" id="rbSave">Simpan</button><button type="button" class="primary" id="rbPrint">Cetak surat</button></div></div></div>`);
+  document.body.insertAdjacentHTML('beforeend',`<div id="finalReimbursementModal" class="modal reimburse-doc-modal"><div class="modal-card"><button class="close" type="button">&times;</button><p class="eyebrow">SURAT PERMOHONAN REIMBURSEMENT</p><h3>${isNew?'Buat Pengajuan Reimbursement':esc(code)}</h3><div class="reimburse-doc-grid"><label>Tanggal surat<input type="date" id="rbLetterDate" value="${esc(doc.letterDate)}"></label><label>Kota surat<input id="rbCity" value="${esc(doc.city)}"></label><label>Kepada Yth.<input id="rbRecipient" value="${esc(doc.recipient)}"></label><label>Nama pemohon / penandatangan<input id="rbRequester" value="${esc(doc.requester)}"></label><label>Jabatan / unit kerja<input id="rbPosition" value="${esc(doc.position)}"></label><label>Status pengajuan<select id="rbStatus"><option ${doc.status==='Menunggu'?'selected':''}>Menunggu</option><option ${doc.status==='Disetujui'?'selected':''}>Disetujui</option><option ${doc.status==='Ditolak'?'selected':''}>Ditolak</option></select></label><label>Label tanda tangan<input id="rbSignLabel" value="${esc(doc.signLabel)}"></label><label class="full">Teks penutup<textarea id="rbClosing" rows="2">${esc(doc.closing)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian pengeluaran</b><small>Isi Nama, Jumlah, dan Harga sesuai bukti transaksi.</small></div><button type="button" class="outline" id="rbAdd">+ Tambah item</button></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Nama</th><th>Jumlah</th><th>Harga</th><th></th></tr></thead><tbody id="rbItems">${doc.items.map(row).join('')}</tbody></table></div></section><div class="reimburse-doc-actions"><button type="button" class="outline" id="rbSave">Simpan</button><button type="button" class="primary" id="rbPrint">Cetak surat</button></div></div></div>`);
   const modal=$('#finalReimbursementModal'),close=()=>modal.remove();modal.querySelector('.close').onclick=close;modal.onclick=e=>{if(e.target===modal)close()};
   const colorStorage='ops-reimbursement-table-colors',allColors=read(colorStorage),tableColors={header:'#d9e2f3',body:'#ffffff',total:'#e2f0d9',...(allColors[code]||{})};
   modal.querySelector('.reimburse-doc-grid').insertAdjacentHTML('beforeend',`<div class="full reimbursement-color-controls"><b>Warna tabel cetak</b><span><label>Kepala tabel<input type="color" id="rbHeaderColor" value="${esc(tableColors.header)}"></label><label>Isi tabel<input type="color" id="rbBodyColor" value="${esc(tableColors.body)}"></label><label>Total<input type="color" id="rbTotalColor" value="${esc(tableColors.total)}"></label></span></div>`);
   const colorControls=modal.querySelector('.reimbursement-color-controls');colorControls.style.cssText='display:grid;gap:8px;padding:12px;border:1px solid #d7e1ec;border-radius:10px;background:#f8fbff';colorControls.querySelector('span').style.cssText='display:flex;gap:16px;flex-wrap:wrap';colorControls.querySelectorAll('label').forEach(label=>label.style.cssText='display:flex;align-items:center;gap:7px;font-weight:600');
   const saveTableColors=()=>{const colors={header:$('#rbHeaderColor').value,body:$('#rbBodyColor').value,total:$('#rbTotalColor').value};const savedColors=read(colorStorage);savedColors[code]=colors;localStorage.setItem(colorStorage,JSON.stringify(savedColors));return colors};
-  const collect=()=>({letterDate:$('#rbLetterDate').value,city:$('#rbCity').value.trim(),recipient:$('#rbRecipient').value.trim(),requester:$('#rbRequester').value.trim(),position:$('#rbPosition').value.trim(),signLabel:$('#rbSignLabel').value.trim(),closing:$('#rbClosing').value.trim(),items:[...$('#rbItems').rows].map(r=>({name:r.querySelector('[data-rb-name]').value.trim(),quantity:r.querySelector('[data-rb-quantity]').value.trim(),amount:r.querySelector('[data-rb-amount]').value.trim()})).filter(i=>i.name)});
-  const save=()=>{const value=collect();if(!value.items.length){toast('Tambahkan minimal satu rincian pengeluaran.');return null}const total=value.items.reduce((sum,i)=>sum+(Number(String(i.amount).replace(/[^\d]/g,''))||0),0),summary=value.items.length===1?value.items[0].name:`${value.items.length} item reimbursement`,record=[code,dateText(value.letterDate),value.requester||'Pemohon',summary,money(total),entry?.[5]||'Menunggu'];if(isNew)data.reimburse.unshift(record);else data.reimburse[index]=record;const all=read(storage);all[code]=value;localStorage.setItem(storage,JSON.stringify(all));persist();render();toast('Pengajuan reimbursement tersimpan.');return{value,total}};
+  const collect=()=>({letterDate:$('#rbLetterDate').value,city:$('#rbCity').value.trim(),recipient:$('#rbRecipient').value.trim(),requester:$('#rbRequester').value.trim(),position:$('#rbPosition').value.trim(),status:$('#rbStatus').value,signLabel:$('#rbSignLabel').value.trim(),closing:$('#rbClosing').value.trim(),items:[...$('#rbItems').rows].map(r=>({name:r.querySelector('[data-rb-name]').value.trim(),quantity:r.querySelector('[data-rb-quantity]').value.trim(),amount:r.querySelector('[data-rb-amount]').value.trim()})).filter(i=>i.name)});
+  const save=()=>{const value=collect();if(!value.items.length){toast('Tambahkan minimal satu rincian pengeluaran.');return null}const total=value.items.reduce((sum,i)=>sum+(Number(String(i.amount).replace(/[^\d]/g,''))||0),0),summary=value.items.length===1?value.items[0].name:`${value.items.length} item reimbursement`,record=[code,dateText(value.letterDate),value.requester||'Pemohon',summary,money(total),value.status||'Menunggu'];if(isNew)data.reimburse.unshift(record);else data.reimburse[index]=record;const all=read(storage);all[code]=value;localStorage.setItem(storage,JSON.stringify(all));persist();window.dispatchEvent(new Event('ops:database-flush'));render();toast('Pengajuan reimbursement dan status tersimpan ke database lokal.');return{value,total}};
   $('#rbAdd').onclick=()=>$('#rbItems').insertAdjacentHTML('beforeend',row({name:'',quantity:'1 pcs',amount:''},$('#rbItems').rows.length));
   $('#rbItems').onclick=e=>{const button=e.target.closest('.remove-item');if(button){button.closest('tr').remove();[...$('#rbItems').rows].forEach((r,n)=>r.cells[0].textContent=n+1)}};
   $('#rbSave').onclick=save;
@@ -1348,6 +1405,52 @@ function installEmployeeNavigationGroup(){
 }
 queueMicrotask(installEmployeeNavigationGroup);
 
+/* Satu aturan warna untuk hasil impor dua spreadsheet: izin/cuti selalu
+   kuning, libur/tanggal merah selalu merah. Paraf tidak pernah dipakai pada
+   baris tersebut, walaupun sumber spreadsheet pernah menyimpan gambar paraf. */
+function installTemperatureDayMarkerBridge(){
+  if(window.__opsTemperatureMarkerBridge)return;
+  window.__opsTemperatureMarkerBridge=true;
+  const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
+  const sync=rows=>{
+    const details=read('ops-monthly-day-details'),legacy=read('ops-monthly-leave-days');
+    let changed=false;
+    rows.forEach(row=>{
+      const match=String(row?.[0]||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/),statusText=String(row?.[5]||'').trim();
+      if(!match||!/izin|cuti|libur|tanggal merah/i.test(statusText))return;
+      const [,day,month,year]=match,room=String(row?.[1]||'').trim();
+      if(!room)return;
+      const kind=/izin|cuti/i.test(statusText)?'leave':'holiday',key=`${room}-${year}-${Number(month)-1}-${Number(day)}`;
+      if(details[key]?.kind!==kind||details[key]?.note!==statusText){details[key]={kind,note:statusText};legacy[key]=kind==='leave'?true:'holiday';changed=true;}
+    });
+    if(changed){
+      localStorage.setItem('ops-monthly-day-details',JSON.stringify(details));
+      localStorage.setItem('ops-monthly-leave-days',JSON.stringify(legacy));
+      $('#monthlyRoom')?.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  };
+  const baseRender=render;
+  render=(...args)=>{sync(data.server);return baseRender(...args);};
+  sync(data.server);
+}
+queueMicrotask(installTemperatureDayMarkerBridge);
+
+/* Warna tampilan lembur mengikuti kalender absensi, termasuk bila ada jam
+   masuk/pulang pada tanggal merah atau izin. */
+function installOvertimeDayColorPolicy(){
+  const body=$('#otRows');if(!body||body.dataset.dayColorPolicy)return;
+  body.dataset.dayColorPolicy='1';
+  const apply=()=>body.querySelectorAll('tr').forEach(row=>{
+    const text=row.textContent||'',holiday=/Sabtu|Minggu|Libur nasional|Tanggal merah/i.test(row.title||''),leave=/\bizin\b|\bcuti\b/i.test(text);
+    row.classList.toggle('ot-leave',leave);
+    row.classList.toggle('ot-holiday',!leave&&holiday);
+  });
+  new MutationObserver(()=>requestAnimationFrame(apply)).observe(body,{childList:true});
+  const style=document.createElement('style');style.id='ops-overtime-day-color-policy';style.textContent='@media screen{#otRows tr.ot-holiday td{background:#ff2020!important;color:#111!important;font-weight:700}#otRows tr.ot-leave td{background:#fff200!important;color:#111!important;font-weight:700}}';document.head.append(style);
+  apply();
+}
+queueMicrotask(installOvertimeDayColorPolicy);
+
 /* Bright, high-contrast expandable navigation matching the requested layout. */
 function polishExpandableEmployeeMenu(){
   if($('#ops-expandable-menu-polish'))return;
@@ -1483,7 +1586,7 @@ queueMicrotask(installEditableReimbursementLetter);
 function installGoogleSheetsTemperatureSync(){
   const host=$('#server');
   if(!host||$('#googleSheetsTemperatureSync')){if(!host)setTimeout(installGoogleSheetsTemperatureSync,0);return;}
-  const key='ops-google-sheets-temperature-sync',sheetId='12VgVbDoxkJFPeC7c-yIjQszQhqqhfJNAqG-7Nf7AjpI',currentEndpoint='https://script.google.com/macros/s/AKfycbyTjnlGNbY6Xf5ZU_PjRZtU6Wnqh3SgwWr80lzFbkbrCC7wDoN_T5wP78xNIZdBsAQ6/exec';
+  const key='ops-google-sheets-temperature-sync',sheetId='R.610 Kaca + Lantai 5',currentEndpoint='https://script.google.com/macros/s/AKfycbyTjnlGNbY6Xf5ZU_PjRZtU6Wnqh3SgwWr80lzFbkbrCC7wDoN_T5wP78xNIZdBsAQ6/exec';
   const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
   const stored=read();
   // Deployment awal hanya membaca sheet percobaan tiga baris. Ganti otomatis
@@ -1501,6 +1604,8 @@ function installGoogleSheetsTemperatureSync(){
   const status=text=>{const node=$('#googleSheetsSyncStatus');if(node)node.textContent=text;};
   const date=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return match?`${match[1].padStart(2,'0')}/${match[2].padStart(2,'0')}/${match[3]}`:String(value||'');};
   const unit=(value,suffix)=>{const text=String(value||'').trim();return text&&!text.includes(suffix)?text+suffix:text;};
+  const timeValue=value=>{const text=String(value||'').trim(),match=text.match(/(\d{1,2}):(\d{2})(?::\d{2})?/);return match?`${match[1].padStart(2,'0')}:${match[2]}`:text;};
+  const humidityValue=value=>{const text=String(value||'').trim();if(!text)return '';const numeric=Number(text.replace('%','').replace(',','.'));if(Number.isFinite(numeric)&&numeric>=0&&numeric<=1&&text.includes('.'))return `${Math.round(numeric*100)}%`;return unit(text,'%');};
   let pulling=false;
   const jsonp=query=>new Promise((resolve,reject)=>{
     const callback=`opsSheets_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -1520,6 +1625,7 @@ function installGoogleSheetsTemperatureSync(){
     const sourceRows=(result.rows||[]).filter(row=>row?.date&&row?.room);
     const current=new Map(data.server.map(row=>[`${date(row[0])}|${row[1]}`,row]));
     const incoming=sourceRows.map(row=>{const prior=current.get(`${date(row.date)}|${row.room}`);return [date(row.date),row.room,String(row.time||''),unit(row.temperature,'°C'),unit(row.humidity,'%'),row.status||'Normal',String(row.paraf||prior?.[6]||'')];});
+    incoming.forEach(row=>{row[2]=timeValue(row[2]);row[4]=humidityValue(row[4]);});
     const keys=new Set(incoming.map(row=>`${row[0]}|${row[1]}`));
     data.server=data.server.filter(row=>!keys.has(`${date(row[0])}|${row[1]}`));data.server.push(...incoming);
     const details=(()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-day-details')||'{}')}catch{return{}}})();
@@ -1549,4 +1655,988 @@ function installGoogleSheetsTemperatureSync(){
   const syncLater=()=>{if(document.visibilityState==='visible'&&config().auto)pull().catch(error=>status(`Tarik otomatis gagal: ${error.message}`));};
   document.addEventListener('visibilitychange',syncLater);setInterval(syncLater,120000);setTimeout(syncLater,600);
 }
-queueMicrotask(installGoogleSheetsTemperatureSync);
+/* Dua Web App terpisah: satu untuk R.610 Kaca, satu untuk Lantai 5. */
+function installDualGoogleSheetsTemperatureSync(){
+  const host=$('#server');if(!host||$('#googleSheetsTemperatureSyncDual')){if(!host)setTimeout(installDualGoogleSheetsTemperatureSync,0);return;}
+  const key='ops-google-sheets-temperature-sync-dual',legacyKey='ops-google-sheets-temperature-sync';
+  const r610PreviousDefault='https://script.google.com/macros/s/AKfycbyTjnlGNbY6Xf5ZU_PjRZtU6Wnqh3SgwWr80lzFbkbrCC7wDoN_T5wP78xNIZdBsAQ6/exec';
+  const r610Default='https://script.google.com/macros/s/AKfycbwDUSuW_v67ryhm7IY_62LNG7VbC2DrF0Bvxvmx2g9Vg2JXSV2TwUKtQpTL9ZtLBCvO/exec';
+  const lantai5Default='https://script.google.com/macros/s/AKfycbx2Jbwh_fI84BbON4UDrtSuXSpi2q3IWJ4MFJ2W3hRUazNf4BQ4nV67bgi6OzKgqckA/exec';
+  const read=storageKey=>{try{return JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{return{}}};
+  const legacy=read(legacyKey),stored=read(key),saved={r610Endpoint:legacy.endpoint||r610Default,r610Token:legacy.token||'',lantai5Endpoint:lantai5Default,lantai5Token:'',auto:false,...stored};
+  // Browser yang pernah memakai deployment R.610 sebelumnya otomatis diarahkan
+  // ke URL Web App terbaru, tanpa menimpa URL kustom yang sengaja diisi pengguna.
+  if(!stored.r610Endpoint||stored.r610Endpoint===r610PreviousDefault)saved.r610Endpoint=r610Default;
+  const anchor=host.querySelector('#serverActionPanel')||host.querySelector('.server-action-panel')||host.querySelector('.section-title')||host.firstElementChild;
+  anchor.insertAdjacentHTML('afterend',`<details id="googleSheetsTemperatureSyncDual" class="work-sheet-sync temperature-sheet-sync" open><summary><span class="spreadsheet-logo" title="Spreadsheet" aria-label="Spreadsheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h10l4 4v16H5z"/><path d="M15 2v5h5M8 11h8M8 15h8M8 19h8M12 9v10"/></svg></span><b>Sinkronisasi Suhu Server</b><small id="googleSheetsDualStatus">Memeriksa koneksi database lokal…</small></summary><p class="temperature-sync-description">R.610 Kaca dan Lantai 5 memakai Web App terpisah. Satu token dapat dipakai untuk keduanya dan disimpan aman di database lokal.</p><div class="temperature-sheet-grid"><label>URL Web App — R.610 Kaca<input id="googleSheetsR610Endpoint" type="url" value="${esc(saved.r610Endpoint)}"></label><label>Token — R.610 Kaca<input id="googleSheetsR610Token" type="password" autocomplete="off" value="${esc(saved.r610Token)}" placeholder="Masukkan token Apps Script"></label><label>URL Web App — Lantai 5<input id="googleSheetsLantai5Endpoint" type="url" value="${esc(saved.lantai5Endpoint)}"></label><label>Token — Lantai 5<input id="googleSheetsLantai5Token" type="password" autocomplete="off" value="${esc(saved.lantai5Token)}" placeholder="Kosongkan untuk memakai token R.610"></label><label class="temperature-sheet-auto"><input id="googleSheetsDualAuto" type="checkbox" ${saved.auto?'checked':''}> Sinkron otomatis / 15 menit</label><div class="temperature-sheet-buttons"><button type="button" class="outline" id="googleSheetsDualSave">Simpan koneksi</button><button type="button" class="primary" id="googleSheetsDualSync">Tarik dari spreadsheet</button></div></div></details>`);
+  const endpoint=id=>String($(id)?.value||'').trim().replace(/\/$/,'');
+  const config=()=>{const r610Token=$('#googleSheetsR610Token').value.trim();return{r610Endpoint:endpoint('#googleSheetsR610Endpoint'),r610Token,lantai5Endpoint:endpoint('#googleSheetsLantai5Endpoint'),lantai5Token:$('#googleSheetsLantai5Token').value.trim()||r610Token,auto:$('#googleSheetsDualAuto').checked};};
+  const status=text=>{const node=$('#googleSheetsDualStatus');if(node)node.textContent=text;};
+  const date=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return match?`${match[1].padStart(2,'0')}/${match[2].padStart(2,'0')}/${match[3]}`:String(value||'');};
+  const unit=(value,suffix)=>{const text=String(value||'').trim();return text&&!text.includes(suffix)?text+suffix:text;};
+  const timeValue=value=>{const match=String(value||'').match(/(\d{1,2}):(\d{2})(?::\d{2})?/);return match?`${match[1].padStart(2,'0')}:${match[2]}`:String(value||'').trim();};
+  const humidityValue=value=>{const text=String(value||'').trim(),numeric=Number(text.replace('%','').replace(',','.'));if(Number.isFinite(numeric)&&numeric>=0&&numeric<=1&&text.includes('.'))return `${Math.round(numeric*100)}%`;return unit(text,'%');};
+  const sources=c=>[{room:'R.610 Kaca',endpoint:c.r610Endpoint,token:c.r610Token},{room:'Lantai 5',endpoint:c.lantai5Endpoint,token:c.lantai5Token}].filter(source=>source.endpoint&&source.token);
+  const jsonp=(target,query)=>new Promise((resolve,reject)=>{const callback=`opsSheets_${Date.now()}_${Math.random().toString(36).slice(2)}`,script=document.createElement('script'),url=new URL(target);Object.entries({...query,callback}).forEach(([name,value])=>url.searchParams.set(name,value));const done=value=>{clearTimeout(timer);delete window[callback];script.remove();value instanceof Error?reject(value):resolve(value)},timer=setTimeout(()=>done(new Error('Waktu respons habis.')),90000);window[callback]=value=>done(value);script.onerror=()=>done(new Error('Akses Web App ditolak atau URL tidak dapat dimuat. Deploy ulang sebagai Web app: Execute as Me, Who has access Anyone, lalu salin URL /exec.'));script.src=url;document.head.append(script);});
+  let pulling=false;
+  const pull=async()=>{if(pulling)return false;const c=config(),targets=sources(c);if(targets.length!==2)throw new Error('Lengkapi URL dan token untuk kedua spreadsheet.');pulling=true;try{status('Mengambil data R.610 Kaca dan Lantai 5…');const outcomes=await Promise.all(targets.map(async source=>{try{return{source,result:await jsonp(source.endpoint,{token:source.token})};}catch(error){return{source,error};}}));const succeeded=outcomes.filter(item=>item.result?.ok),failed=outcomes.filter(item=>!item.result?.ok);if(!succeeded.length)throw new Error(failed.map(item=>`${item.source.room}: ${item.error?.message||'respons tidak valid'}`).join(' • '));const merged=new Map();succeeded.forEach(({source,result})=>(result.rows||[]).filter(row=>row?.date).forEach(row=>{const room=String(row.room||source.room).trim(),normalized={...row,date:date(row.date),room};merged.set(`${normalized.date}|${room}`,normalized);}));const sourceRows=[...merged.values()],current=new Map(data.server.map(row=>[`${date(row[0])}|${row[1]}`,row])),incoming=sourceRows.map(row=>{const prior=current.get(`${row.date}|${row.room}`);return[row.date,row.room,timeValue(row.time),unit(row.temperature,'°C'),humidityValue(row.humidity),row.status||'Normal',String(row.paraf||prior?.[6]||'')];}),keys=new Set(incoming.map(row=>`${row[0]}|${row[1]}`));data.server=data.server.filter(row=>!keys.has(`${date(row[0])}|${row[1]}`));data.server.push(...incoming);persist();render();window.refreshServerTemperatureFilter?.();const warning=failed.length?` • ${failed.map(item=>`${item.source.room}: ${item.error?.message||'respons tidak valid'}`).join(' | ')}`:'';status(`Data dimuat: ${incoming.length} baris dari ${succeeded.map(item=>item.source.room).join(' dan ')}${warning}`);return!failed.length;}finally{pulling=false;}};
+  const push=async()=>{const c=config(),targets=sources(c);if(targets.length!==2)return false;const rows=data.server.map(row=>({date:date(row[0]),room:String(row[1]||''),time:String(row[2]||''),temperature:String(row[3]||''),humidity:String(row[4]||''),status:String(row[5]||'Normal'),paraf:String(row[6]||'').slice(0,30000)})).filter(row=>row.date&&row.room);const matchRoom=(value,target)=>target==='Lantai 5'?/lantai\s*5/i.test(value):/r\.?\s*610|610.*kaca/i.test(value);status('Mengirim pembaruan ke kedua spreadsheet…');const written=await Promise.all(targets.map(async source=>{const payload=rows.filter(row=>matchRoom(row.room,source.room));if(!payload.length)return 0;const response=await fetch(source.endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:new URLSearchParams({payload:JSON.stringify({token:source.token,rows:payload})})});if(!response.ok)throw new Error(`Pengiriman ${source.room} ditolak.`);return payload.length;}));status(`Data dikirim: ${written.reduce((sum,value)=>sum+value,0)} baris ke dua spreadsheet.`);return true;};
+  const save=()=>{const value=config();localStorage.setItem(key,JSON.stringify(value));status('Dua koneksi spreadsheet tersimpan di browser ini.');return value;};
+  $('#googleSheetsDualSave').onclick=save;
+  $('#googleSheetsDualSync').onclick=async()=>{try{save();const complete=await pull();toast(complete?'Dua spreadsheet berhasil dimuat.':'Sebagian data berhasil dimuat; lihat status koneksi.');}catch(error){status(`Gagal sinkron: ${error.message}`);toast('Sinkronisasi dua spreadsheet gagal.');}};
+  document.addEventListener('click',event=>{if(!event.target.closest('#saveEntry')||$('#modal')?.dataset.module!=='server')return;setTimeout(()=>{if(config().auto)push().catch(error=>status(`Kirim otomatis gagal: ${error.message}`));},250);},true);
+  // Token sengaja dikosongkan dari input setelah tersimpan aman di database.
+  // Jangan jalankan jalur lama pada kondisi itu; tombol manual ditangani oleh
+  // bridge database/JSONP di bawah tanpa mengekspos token ke browser.
+  const syncLater=()=>{const c=config();if(document.visibilityState==='visible'&&c.auto&&c.r610Token&&c.lantai5Token)pull().catch(error=>status(`Tarik otomatis gagal: ${error.message}`));};document.addEventListener('visibilitychange',syncLater);setInterval(syncLater,120000);setTimeout(syncLater,700);
+}
+queueMicrotask(installDualGoogleSheetsTemperatureSync);
+
+/* Tampilan daftar suhu: filter periode, nomor baris, dan paraf hanya hari kerja. */
+function installServerTemperatureList(){
+  const section=$('#server'),body=$('#serverRows');
+  if(!section||!body||section.dataset.temperatureListReady)return;
+  section.dataset.temperatureListReady='1';
+  let filter=section.querySelector('.filter');
+  if(!filter){filter=document.createElement('div');filter.className='filter';const cards=section.querySelector('.server-cards');(cards||section.firstElementChild)?.after(filter);}
+  const months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const parseDate=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return match?{day:Number(match[1]),month:Number(match[2])-1,year:Number(match[3])}:null};
+  const renderFilter=()=>{
+    const beforeMonth=filter.querySelector('[data-period-month="server"]')?.value;
+    const beforeYear=filter.querySelector('[data-period-year="server"]')?.value;
+    const beforeRoom=filter.querySelector('[data-server-room]')?.value??'';
+    const periods=data.server.map(row=>parseDate(row[0])).filter(Boolean);
+    const latest=periods.sort((a,b)=>b.year-a.year||b.month-a.month)[0]||{month:new Date().getMonth(),year:new Date().getFullYear()};
+    const years=[...new Set([2025,2026,2027,2028,...periods.map(item=>item.year)])].sort((a,b)=>a-b);
+    const selectedMonth=beforeMonth??String(latest.month),selectedYear=beforeYear??String(latest.year);
+    const rooms=[...new Set(data.server.map(row=>String(row[1]||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'id'));
+    filter.innerHTML=`<input type="hidden" data-list-search="server" value="${esc(beforeRoom)}"><label class="period-label">Bulan <select data-period-month="server">${months.map((name,index)=>`<option value="${index}" ${String(index)===selectedMonth?'selected':''}>${name}</option>`).join('')}</select></label><label class="period-label">Tahun <select data-period-year="server">${years.map(year=>`<option value="${year}" ${String(year)===selectedYear?'selected':''}>${year}</option>`).join('')}</select></label><label class="period-label">Ruangan <select data-server-room><option value="">Semua ruangan</option>${rooms.map(room=>`<option value="${esc(room)}" ${room===beforeRoom?'selected':''}>${esc(room)}</option>`).join('')}</select></label>`;
+  };
+  const decorate=()=>{
+    const table=body.closest('table'),head=table?.tHead?.rows[0];
+    if(head&&!table.dataset.serverNumberHeader){const number=document.createElement('th');number.textContent='No.';head.prepend(number);const action=document.createElement('th');action.setAttribute('aria-label','Aksi');head.append(action);table.dataset.serverNumberHeader='1';}
+    let number=0;
+    [...body.children].forEach(row=>{
+      if(!row.matches('tr')||row.querySelector('.empty-table'))return;
+      number++;
+      if(!row.querySelector('.server-row-number')){const cell=document.createElement('td');cell.className='server-row-number';row.prepend(cell);}
+      row.querySelector('.server-row-number').textContent=number;
+      const parsed=parseDate(row.cells[1]?.textContent),weekend=parsed&&[0,6].includes(new Date(parsed.year,parsed.month,parsed.day).getDay());
+      const statusText=row.cells[6]?.textContent||'';
+      const markedDay=/izin|cuti|libur|tanggal merah/i.test(statusText)||row.classList.contains('leave-row')||row.classList.contains('holiday-row');
+      if(weekend||markedDay){const signature=row.cells[7];if(signature)signature.replaceChildren();}
+    });
+  };
+  window.refreshServerTemperatureFilter=renderFilter;
+  renderFilter();decorate();
+  filter.addEventListener('change',event=>{if(!event.target.matches('[data-server-room]'))return;const hidden=filter.querySelector('[data-list-search="server"]');if(hidden){hidden.value=event.target.value;hidden.dispatchEvent(new Event('input',{bubbles:true}));}});
+  if(!filter.dataset.serverInitialFilter){filter.dataset.serverInitialFilter='1';queueMicrotask(()=>filter.querySelector('[data-list-search="server"]')?.dispatchEvent(new Event('input',{bubbles:true})));}
+  new MutationObserver(()=>requestAnimationFrame(()=>{renderFilter();decorate()})).observe(body,{childList:true});
+  const style=document.createElement('style');style.textContent='#server .filter{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px}#server .server-row-number{width:56px;text-align:center;font-variant-numeric:tabular-nums}#server table th:last-child,#server table td:last-child{width:86px;text-align:center}';document.head.append(style);
+}
+
+/* Paraf tidak dicetak pada Sabtu/Minggu serta baris izin/cuti di laporan bulanan. */
+function installMonthlyParafPolicy(){
+  const rows=$('#monthlyTemperatureRows');if(!rows||rows.dataset.parafPolicyReady)return;rows.dataset.parafPolicyReady='1';
+  const apply=()=>{
+    const month=Number($('#monthlyMonth')?.value||0),year=Number($('#monthlyYear')?.value||new Date().getFullYear());
+    rows.querySelectorAll('tr[data-day]').forEach(row=>{
+      const day=Number(row.dataset.day),weekend=[0,6].includes(new Date(year,month,day).getDay());
+      if(weekend||row.classList.contains('leave-row')||row.classList.contains('holiday-row'))row.lastElementChild?.replaceChildren();
+    });
+  };
+  new MutationObserver(()=>requestAnimationFrame(apply)).observe(rows,{childList:true,attributes:true,attributeFilter:['class']});
+  ['monthlyMonth','monthlyYear','monthlyRoom','applyMonthlyLeave'].forEach(id=>$('#'+id)?.addEventListener(id==='applyMonthlyLeave'?'click':'change',()=>setTimeout(apply,0)));
+  apply();
+}
+queueMicrotask(installServerTemperatureList);
+queueMicrotask(installMonthlyParafPolicy);
+
+/* Pagination ringkas: tampilkan halaman penting saja, bukan seluruh nomor. */
+function installCompactPagination(){
+  const compact=pager=>{
+    if(!pager||pager.dataset.compactPagerReady)return;
+    pager.dataset.compactPagerReady='1';
+    const pages=[...pager.querySelectorAll('button[data-page-number]')].filter(button=>/^\d+$/.test(button.textContent.trim())).map(button=>({button,number:Number(button.dataset.pageNumber)}));
+    if(!pages.length)return;
+    const current=pages.find(item=>item.button.classList.contains('active'))?.number||1;
+    const total=pages.length;
+    const visible=new Set([1,2,total-1,total,current-2,current-1,current,current+1,current+2].filter(number=>number>=1&&number<=total));
+    pages.forEach(({button,number})=>button.hidden=!visible.has(number));
+    [...pager.querySelectorAll('.pagination-ellipsis,.pagination-summary')].forEach(node=>node.remove());
+    const shown=pages.filter(item=>visible.has(item.number)).sort((a,b)=>a.number-b.number);
+    shown.forEach((item,index)=>{
+      const next=shown[index+1];
+      if(next && next.number - item.number > 1){const dots=document.createElement('span');dots.className='pagination-ellipsis';dots.textContent='…';item.button.after(dots);}
+    });
+    const summary=document.createElement('span');summary.className='pagination-summary';summary.textContent=`Halaman ${current} dari ${total}`;
+    pager.prepend(summary);
+  };
+  const apply=()=>document.querySelectorAll('.data-pagination').forEach(compact);
+  const style=document.createElement('style');style.id='ops-compact-pagination-style';style.textContent='.data-pagination{justify-content:center;gap:7px;padding:18px 0;overflow:visible}.data-pagination button{min-width:40px;height:40px;padding:0 12px;border-radius:10px}.data-pagination button[data-page-number]{padding:0;min-width:40px}.pagination-summary{margin-right:8px;color:#61708a;font-size:13px;font-weight:700;white-space:nowrap}.pagination-ellipsis{display:inline-grid;place-items:center;width:26px;height:40px;color:#71809a;font-size:20px;font-weight:800;letter-spacing:2px}@media(max-width:680px){.pagination-summary{display:none}.data-pagination button:first-of-type,.data-pagination button:last-of-type{font-size:0;min-width:40px}.data-pagination button:first-of-type::after{content:"‹";font-size:22px}.data-pagination button:last-of-type::after{content:"›";font-size:22px}}';document.head.append(style);
+  apply();
+  // Jangan mengamati seluruh body: setiap perubahan tabel besar sebelumnya
+  // memicu pemindaian ulang semua pager dan membuat antarmuka terasa berat.
+  // Paginator hanya berubah setelah sebuah tombol navigasi diklik.
+  document.addEventListener('click',event=>{
+    if(!event.target.closest('.data-pagination'))return;
+    setTimeout(apply,0);
+  });
+  setTimeout(apply,0);
+}
+queueMicrotask(installCompactPagination);
+
+/* Login lokal dengan pilihan beberapa pengguna. Untuk produksi gunakan SSO/server-side auth. */
+function installLoginExperience(){
+  const storageKey='ops-report-login-users';
+  const defaults=[{id:'admin',username:'admin@banguntjipta.co.id',name:'Administrator',password:'admin123',role:'Administrator'}];
+  const readUsers=()=>{try{const saved=JSON.parse(localStorage.getItem(storageKey)||'null');return Array.isArray(saved)&&saved.length?saved:defaults}catch{return defaults}};
+  let users=readUsers();
+  const saveUsers=()=>localStorage.setItem(storageKey,JSON.stringify(users));
+  const login=$('#login'),app=$('#app');if(!login||!app)return;
+  login.innerHTML=`<div class="login-scene" aria-hidden="true"><div class="scene-glow glow-one"></div><div class="scene-glow glow-two"></div><div class="scene-sun"></div><div class="scene-horizon"></div><div class="scene-grid"></div><div class="scene-copy"><span>OPS / 2026</span><b>CONTROL<br>ROOM</b><small>Operational intelligence for every shift.</small></div></div><section class="login-card"><div class="login-card-top"><div class="brand-mark">OR</div><span class="login-status"><i></i>Sistem aktif</span></div><p class="login-kicker">BANGUN TJIPTA · INTERNAL ACCESS</p><h1>Masuk ke<br><em>ruang kendali.</em></h1><p class="login-lead">Pilih akun Anda untuk melanjutkan ke laporan operasional, pemeriksaan suhu, dan dokumen harian.</p><input id="email" type="hidden"><label class="login-field">Akun pengguna<select id="loginUser" autocomplete="username"></select></label><label class="login-field">Kata sandi<div class="password-control"><input id="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi"><button type="button" id="toggleLoginPassword" aria-label="Tampilkan kata sandi">◉</button></div></label><button id="loginBtn" class="primary wide">Masuk ke OPS Report <span>↗</span></button><p id="loginMessage" class="login-message">Akun pengguna dapat dikelola pada menu Pengaturan setelah masuk.</p><div class="login-footer"><span>PRIVATE WORKSPACE</span><span>v2.0</span></div></section>`;
+  /* Slideshow latar bersifat lokal untuk browser ini; tidak menyentuh data OPS. */
+  const legacyBackgroundKey='ops-report-login-background',slideshowKey='ops-report-login-background-slides',scene=login.querySelector('.login-scene'),card=login.querySelector('.login-card');
+  let temporaryBackgroundUrls=[],slides=[],slideIndex=0,slideshowTimer=0;
+  const showLoginMessage=(text,isError=false)=>{const message=$('#loginMessage');if(message){message.textContent=text;message.classList.toggle('error',isError);}};
+  const readSlides=()=>{try{const value=JSON.parse(localStorage.getItem(slideshowKey)||'[]');if(Array.isArray(value)&&value.length)return value;}catch{}try{const old=JSON.parse(localStorage.getItem(legacyBackgroundKey)||'null');return old?.src?[old]:[];}catch{return[]}};
+  const updateSlideStatus=()=>{const status=$('#loginMediaStatus');if(status)status.textContent=slides.length?`Slide ${slideIndex+1} dari ${slides.length} · berganti otomatis setiap 12 detik`:'Belum ada media dipilih.';};
+  const applyLoginBackground=index=>{
+    if(!scene)return;slideIndex=slides.length?((index%slides.length)+slides.length)%slides.length:0;
+    let layer=scene.querySelector('.login-scene-media');if(!layer){scene.insertAdjacentHTML('afterbegin','<div class="login-scene-media" aria-hidden="true"></div>');layer=scene.querySelector('.login-scene-media');}
+    let video=scene.querySelector('#loginBackgroundVideo');if(!video){scene.insertAdjacentHTML('afterbegin','<video id="loginBackgroundVideo" class="login-background-video" muted playsinline aria-hidden="true"></video>');video=scene.querySelector('#loginBackgroundVideo');}
+    layer.style.backgroundImage='';video.onended=null;video.pause();video.removeAttribute('src');video.load();const media=slides[slideIndex];scene.classList.toggle('has-custom-background',!!media?.src);if(!media?.src){updateSlideStatus();return;}
+    if(media.type==='video'){video.src=media.src;video.onended=()=>slides.length>1&&applyLoginBackground(slideIndex+1);video.play().catch(()=>{});}else layer.style.backgroundImage=`url("${String(media.src).replace(/"/g,'%22')}")`;
+    updateSlideStatus();
+  };
+  const startSlideshow=()=>{clearInterval(slideshowTimer);if(slides.length>1)slideshowTimer=setInterval(()=>applyLoginBackground(slideIndex+1),12000);};
+  const persistSlides=()=>{const permanent=slides.filter(media=>!media.temporary);if(permanent.length)localStorage.setItem(slideshowKey,JSON.stringify(permanent));else localStorage.removeItem(slideshowKey);localStorage.removeItem(legacyBackgroundKey);};
+  if(scene&&card){
+    scene.removeAttribute('aria-hidden');
+    card.querySelector('#loginMessage')?.insertAdjacentHTML('afterend','<section class="login-media-manager" aria-label="Pengaturan background login"><div><b>Background login</b><span id="loginMediaStatus">Belum ada media dipilih.</span></div><label class="login-media-upload">Upload foto / video<input id="loginBackgroundFiles" type="file" accept="image/*,video/*" multiple></label><button type="button" class="login-media-button" id="loginBackgroundNext">Media berikutnya</button><button type="button" class="login-media-button" id="clearLoginBackground">Reset</button></section>');
+    slides=readSlides().filter(media=>media?.src&&['image','video'].includes(media.type));applyLoginBackground(0);startSlideshow();
+    $('#loginBackgroundFiles')?.addEventListener('change',async event=>{const files=[...event.target.files||[]].slice(0,4);if(!files.length)return;temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url));temporaryBackgroundUrls=[];const loaded=await Promise.all(files.map(file=>new Promise(resolve=>{const type=file.type.startsWith('video/')?'video':file.type.startsWith('image/')?'image':'';if(!type)return resolve(null);if(file.size>650000){const src=URL.createObjectURL(file);temporaryBackgroundUrls.push(src);return resolve({type,src,temporary:true});}const reader=new FileReader();reader.onload=()=>resolve({type,src:String(reader.result)});reader.onerror=()=>resolve(null);reader.readAsDataURL(file);})));slides=loaded.filter(Boolean);slideIndex=0;try{persistSlides();applyLoginBackground(0);startSlideshow();showLoginMessage(`${slides.length} media background siap digunakan.`);}catch{applyLoginBackground(0);startSlideshow();showLoginMessage('Media aktif untuk sesi ini; ukuran penyimpanan browser tidak mencukupi.',true);}});
+    $('#loginBackgroundNext')?.addEventListener('click',()=>{if(slides.length>1)applyLoginBackground(slideIndex+1);});
+    $('#clearLoginBackground')?.addEventListener('click',()=>{temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url));temporaryBackgroundUrls=[];slides=[];clearInterval(slideshowTimer);persistSlides();applyLoginBackground(0);showLoginMessage('Background bawaan dipulihkan.');});
+    addEventListener('beforeunload',()=>temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url)),{once:true});
+  }
+  const settings=$('#settings');
+  if(settings&&!$('#localUserManager'))settings.insertAdjacentHTML('beforeend',`<section id="localUserManager" class="panel user-manager"><div class="user-manager-heading"><div><p class="eyebrow">AKSES LOKAL</p><h3>Pengguna OPS Report</h3><p>Tambah, ubah, atau hapus akun yang muncul pada halaman masuk.</p></div><span class="badge neutral">Tersimpan di browser ini</span></div><form id="loginUserForm" class="user-form"><input id="loginUserId" type="hidden"><label>Nama pengguna<input id="managedUsername" required placeholder="mis. operator.pagi"></label><label>Nama tampilan<input id="managedName" required placeholder="mis. Operator Pagi"></label><label>Kata sandi<input id="managedPassword" type="password" required minlength="4" placeholder="Minimal 4 karakter"></label><label>Peran<select id="managedRole"><option>Operator</option><option>Administrator</option></select></label><button class="primary" id="saveLoginUser" type="submit">Tambah pengguna</button><button class="outline hidden" id="cancelLoginUser" type="button">Batal</button></form><div class="table-wrap user-table"><table><thead><tr><th>Pengguna</th><th>Peran</th><th>Status</th><th></th></tr></thead><tbody id="loginUserRows"></tbody></table></div><p class="user-security-note">Akun ini disimpan di browser perangkat ini. Untuk lingkungan produksi, gunakan autentikasi server atau Cloudflare Access.</p></section>`);
+  /* Sesi lokal tetap dipertahankan ketika browser/server direstart. Logout
+     selalu menghapus kedua penyimpanan, sehingga pengguna tetap dapat keluar. */
+  const getSession=()=>{try{return JSON.parse(localStorage.getItem('ops-report-session')||sessionStorage.getItem('opsAuth')||'null')}catch{return null}};
+  const activeUser=()=>{const session=getSession();return users.find(user=>user.username===session?.username)||users[0]};
+  const setChrome=()=>{const user=activeUser(),initials=(user?.name||'OP').split(/\s+/).map(part=>part[0]).join('').slice(0,2).toUpperCase();$$('.avatar').forEach(node=>node.textContent=initials);if($('#pageTitle')&&user)$('#pageTitle').textContent=`Selamat datang, ${user.name}`;};
+  const renderUserChoices=()=>{const select=$('#loginUser');if(!select)return;const previous=select.value;select.innerHTML=users.map(user=>`<option value="${esc(user.id)}">${esc(user.name)} · ${esc(user.username)}</option>`).join('');if(users.some(user=>user.id===previous))select.value=previous;$('#email').value=users.find(user=>user.id===select.value)?.username||'';};
+  const resetForm=()=>{const form=$('#loginUserForm');if(!form)return;form.reset();$('#loginUserId').value='';$('#saveLoginUser').textContent='Tambah pengguna';$('#cancelLoginUser').classList.add('hidden');};
+  const renderManager=()=>{const tbody=$('#loginUserRows');if(!tbody)return;const current=activeUser();tbody.innerHTML=users.map(user=>`<tr><td><b>${esc(user.name)}</b><br><small>${esc(user.username)}</small></td><td>${esc(user.role)}</td><td>${user.id===current?.id?'<span class="badge good">Sedang digunakan</span>':'<span class="badge neutral">Aktif</span>'}</td><td><div class="login-user-actions"><button class="outline" type="button" data-edit-login-user="${esc(user.id)}">Ubah</button><button class="outline" type="button" data-delete-login-user="${esc(user.id)}">Hapus</button></div></td></tr>`).join('');};
+  const refresh=()=>{users=readUsers();renderUserChoices();renderManager();setChrome();};
+  $('#loginUser').onchange=()=>{$('#email').value=users.find(user=>user.id===$('#loginUser').value)?.username||'';$('#password').focus();};
+  $('#toggleLoginPassword').onclick=()=>{const input=$('#password');input.type=input.type==='password'?'text':'password';};
+  $('#loginBtn').onclick=()=>{const selected=users.find(user=>user.id===$('#loginUser').value),message=$('#loginMessage');if(!selected||$('#password').value!==selected.password){message.textContent='Kata sandi tidak sesuai. Periksa kembali akun yang dipilih.';message.classList.add('error');return;}const session=JSON.stringify({username:selected.username});sessionStorage.setItem('opsAuth',session);localStorage.setItem('ops-report-session',session);login.classList.add('hidden');app.classList.remove('hidden');setChrome();toast(`Selamat datang, ${selected.name}.`);};
+  $('#password').addEventListener('keydown',event=>{if(event.key==='Enter')$('#loginBtn').click()});
+  $('#logout').onclick=()=>{sessionStorage.removeItem('opsAuth');localStorage.removeItem('ops-report-session');location.reload();};
+  $('#loginUserForm')?.addEventListener('submit',event=>{event.preventDefault();const id=$('#loginUserId').value,username=$('#managedUsername').value.trim().toLowerCase(),name=$('#managedName').value.trim(),password=$('#managedPassword').value,role=$('#managedRole').value;if(!username||!name||password.length<4)return toast('Lengkapi pengguna dan gunakan kata sandi minimal 4 karakter.');if(users.some(user=>user.username===username&&user.id!==id))return toast('Nama pengguna sudah digunakan.');const record={id:id||`user-${Date.now()}`,username,name,password,role};users=id?users.map(user=>user.id===id?record:user):[...users,record];saveUsers();refresh();resetForm();toast(id?'Pengguna diperbarui.':'Pengguna ditambahkan.');});
+  $('#cancelLoginUser')?.addEventListener('click',resetForm);
+  $('#loginUserRows')?.addEventListener('click',event=>{const editButton=event.target.closest('[data-edit-login-user]'),deleteButton=event.target.closest('[data-delete-login-user]');if(editButton){const user=users.find(item=>item.id===editButton.dataset.editLoginUser);if(!user)return;$('#loginUserId').value=user.id;$('#managedUsername').value=user.username;$('#managedName').value=user.name;$('#managedPassword').value=user.password;$('#managedRole').value=user.role;$('#saveLoginUser').textContent='Simpan perubahan';$('#cancelLoginUser').classList.remove('hidden');return;}if(deleteButton){const id=deleteButton.dataset.deleteLoginUser;if(users.length===1)return toast('Minimal satu pengguna harus tersedia.');const user=users.find(item=>item.id===id);if(!user||!confirm(`Hapus pengguna ${user.name}?`))return;users=users.filter(item=>item.id!==id);saveUsers();if(getSession()?.username===user.username){sessionStorage.removeItem('opsAuth');localStorage.removeItem('ops-report-session');}refresh();toast('Pengguna dihapus.');}});
+  refresh();
+  if(getSession()){login.classList.add('hidden');app.classList.remove('hidden');setChrome();}else{login.classList.remove('hidden');app.classList.add('hidden');}
+}
+queueMicrotask(installLoginExperience);
+
+/* Hak akses menu per pengguna untuk pengalaman aplikasi lokal. */
+function installLocalAccessControl(){
+  const storageKey='ops-report-login-users';
+  const modules=[['dashboard','Ringkasan'],['employees','Kelola karyawan'],['attendance','Absensi'],['overtime','Lemburan'],['work','Pekerjaan'],['server','Suhu server'],['reimburse','Reimbursement'],['request','Pengajuan barang'],['monthly','Laporan bulanan'],['settings','Pengaturan']];
+  const presets={Administrator:modules.map(([id])=>id),Operator:['dashboard','employees','attendance','overtime','work','server','monthly'],Viewer:['dashboard','monthly']};
+  const users=()=>{try{return JSON.parse(localStorage.getItem(storageKey)||'[]')}catch{return[]}};
+  /* Pengguna yang dibuat sebelum dua menu ini tersedia menyimpan preset lama.
+     Migrasi hanya dilakukan bila hak aksesnya tepat sama dengan preset lama,
+     sehingga pilihan akses khusus yang pernah disetel manual tetap dihormati. */
+  const migrateLegacyPermissions=()=>{
+    const previous={
+      Administrator:['dashboard','attendance','work','server','reimburse','request','monthly','settings'],
+      Operator:['dashboard','attendance','work','server','monthly']
+    };
+    const list=users(); let changed=false;
+    list.forEach(user=>{
+      const old=previous[user.role];
+      if(!old||!Array.isArray(user.access)||user.access.length!==old.length||!old.every(id=>user.access.includes(id)))return;
+      user.access=(presets[user.role]||old).slice(); changed=true;
+    });
+    if(changed)localStorage.setItem(storageKey,JSON.stringify(list));
+  };
+  const current=()=>{try{const session=JSON.parse(localStorage.getItem('ops-report-session')||sessionStorage.getItem('opsAuth')||'null');return users().find(user=>user.username===session?.username)||null}catch{return null}};
+  const allowed=user=>Array.isArray(user?.access)&&user.access.length?user.access:(presets[user?.role]||presets.Administrator);
+  const apply=()=>{
+    const user=current(),access=allowed(user);
+    $$('[data-page]').forEach(button=>button.classList.toggle('hidden',!access.includes(button.dataset.page)));
+    $$('[data-new]').forEach(button=>button.classList.toggle('hidden',!access.includes(button.dataset.new)));
+    $$('.report-page .add').forEach(button=>{const module=button.closest('.report-page')?.dataset.module;button.classList.toggle('hidden',!!module&&!access.includes(module));});
+    $('#localUserManager')?.classList.toggle('hidden',user?.role!=='Administrator');
+    const active=$('.page.active-page')?.id;if(active&&!access.includes(active)){const next=modules.find(([id])=>access.includes(id))?.[0];if(next)show(next);}
+  };
+  const form=$('#loginUserForm');if(!form)return;
+  const role=$('#managedRole');
+  if(!role.querySelector('option[value="Viewer"]'))role.insertAdjacentHTML('beforeend','<option value="Viewer">Viewer</option>');
+  if(!$('#managedPermissions'))role.closest('label').insertAdjacentHTML('afterend',`<fieldset id="managedPermissions" class="permission-field"><legend>Akses menu</legend><div>${modules.map(([id,label])=>`<label><input type="checkbox" value="${id}" checked> ${label}</label>`).join('')}</div></fieldset>`);
+  const permissionInputs=()=>$$('#managedPermissions input');
+  const setPermissions=values=>permissionInputs().forEach(input=>input.checked=values.includes(input.value));
+  const selectedPermissions=()=>permissionInputs().filter(input=>input.checked).map(input=>input.value);
+  role.addEventListener('change',()=>setPermissions(presets[role.value]||presets.Operator));
+  let submitted=null;
+  form.addEventListener('submit',()=>{submitted={username:$('#managedUsername').value.trim().toLowerCase(),access:selectedPermissions()};},true);
+  form.addEventListener('submit',()=>setTimeout(()=>{if(!submitted)return;const list=users(),index=list.findIndex(user=>user.username===submitted.username);if(index>=0){list[index].access=submitted.access;localStorage.setItem(storageKey,JSON.stringify(list));}submitted=null;apply();},0));
+  $('#loginUserRows')?.addEventListener('click',event=>{const edit=event.target.closest('[data-edit-login-user]');if(!edit)return;setTimeout(()=>{const user=users().find(item=>item.id===edit.dataset.editLoginUser);if(user)setPermissions(allowed(user));},0);});
+  $('#loginBtn')?.addEventListener('click',()=>setTimeout(apply,0));
+  migrateLegacyPermissions();
+  apply();
+}
+queueMicrotask(installLocalAccessControl);
+
+/* Bersihkan nilai lama dari impor spreadsheet agar waktu dan kelembaban konsisten. */
+function normalizeTemperatureDisplayValues(){
+  let changed=false;
+  data.server.forEach(row=>{
+    const time=String(row[2]||''),timeMatch=time.match(/(\d{1,2}):(\d{2})(?::\d{2})?/);
+    if(timeMatch){const normalized=`${timeMatch[1].padStart(2,'0')}:${timeMatch[2]}`;if(row[2]!==normalized){row[2]=normalized;changed=true;}}
+    const humidity=String(row[4]||''),numeric=Number(humidity.replace('%','').replace(',','.'));
+    if(Number.isFinite(numeric)&&numeric>=0&&numeric<=1&&humidity.includes('.')){const normalized=`${Math.round(numeric*100)}%`;if(row[4]!==normalized){row[4]=normalized;changed=true;}}
+  });
+  if(changed){persist();render();}
+}
+queueMicrotask(normalizeTemperatureDisplayValues);
+
+/* Final synchronization guard: Google Sheets values are normalized before
+   being matched to the active monthly template.  This avoids a blank report
+   when the source contains a room spelling variation or a non-padded date. */
+function installMonthlyTemperatureSynchronization(){
+  if(window.__opsMonthlyTemperatureSynchronization)return;
+  window.__opsMonthlyTemperatureSynchronization=true;
+  const rows=$('#monthlyTemperatureRows');
+  if(!rows)return;
+  const roomKey=value=>String(value||'').toLowerCase().replace(/ruang|server|lantai/g,'').replace(/[^a-z0-9]/g,'');
+  const dateKey=value=>{
+    const match=String(value||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    return match?`${match[3]}-${match[2].padStart(2,'0')}-${match[1].padStart(2,'0')}`:'';
+  };
+  const localMarkers=()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-day-details')||'{}')}catch{return{}}};
+  const legacyMarkers=()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-leave-days')||'{}')}catch{return{}}};
+  const period=()=>({room:$('#monthlyRoom')?.value||'Lantai 5',month:Number($('#monthlyMonth')?.value||0),year:Number($('#monthlyYear')?.value||new Date().getFullYear())});
+  const refresh=()=>{
+    const p=period(),targetRoom=roomKey(p.room),records=new Map();
+    data.server.forEach(record=>{if(roomKey(record?.[1])===targetRoom)records.set(dateKey(record?.[0]),record);});
+    const details=localMarkers(),legacy=legacyMarkers(),official=window.opsIndonesianHolidays||{};
+    rows.querySelectorAll('tr[data-day]').forEach(row=>{
+      const day=Number(row.dataset.day),key=`${p.year}-${String(p.month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      const record=records.get(key),statusText=String(record?.[5]||'').trim(),markerKey=`${p.room}-${p.year}-${p.month}-${day}`;
+      const manual=details[markerKey],legacyMark=legacy[markerKey],officialMark=official[key];
+      // Kalender resmi mengalahkan label lama yang pernah tersimpan dengan
+      // awalan "LIBUR NASIONAL" atau "CUTI BERSAMA".
+      const isLeave=manual?.kind==='leave'||legacyMark===true||legacyMark==='leave'||(!officialMark&&/izin|cuti/i.test(statusText));
+      const isHoliday=!isLeave&&(manual?.kind==='holiday'||legacyMark==='holiday'||!!officialMark||/libur|tanggal merah/i.test(statusText));
+      const cells=row.cells;if(cells.length<9)return;
+      cells[3].textContent=isLeave||isHoliday?'':String(record?.[2]||'');
+      cells[4].textContent=isLeave||isHoliday?'':String(record?.[3]||'');
+      cells[5].textContent=isLeave||isHoliday?'':String(record?.[4]||'');
+      cells[6].textContent=!isLeave&&!isHoliday&&record?.[5]==='Normal'?'✓':'';
+      cells[7].textContent=!isLeave&&!isHoliday&&record&&record[5]!=='Normal'?'✓':'';
+      cells[8].replaceChildren();
+      if(!isLeave&&!isHoliday&&record?.[6])cells[8].innerHTML=paraf(record[6]);
+      row.classList.toggle('leave-row',isLeave);
+      row.classList.toggle('holiday-row',isHoliday);
+      row.classList.toggle('weekend',[0,6].includes(new Date(p.year,p.month,day).getDay())&&!isLeave&&!isHoliday);
+      row.title=isLeave?(manual?.note||officialMark?.reason||statusText||'Cuti / Izin'):isHoliday?(manual?.note||officialMark?.reason||statusText||'Hari libur nasional'):'';
+    });
+  };
+  let scheduled=false;
+  const schedule=()=>{if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;refresh();});};
+  window.refreshMonthlyTemperatureData=refresh;
+  ['monthlyMonth','monthlyYear','monthlyRoom','applyMonthlyLeave'].forEach(id=>$('#'+id)?.addEventListener(id==='applyMonthlyLeave'?'click':'change',()=>setTimeout(schedule,0)));
+  new MutationObserver(schedule).observe($('#serverRows'),{childList:true});
+  new MutationObserver(schedule).observe(rows,{childList:true});
+  refresh();
+}
+queueMicrotask(installMonthlyTemperatureSynchronization);
+
+/* SKB Tiga Menteri 2026: libur nasional merah, cuti bersama kuning. */
+function installOfficialHolidayCalendar2026(){
+  const calendar=window.opsIndonesianHolidays;
+  if(!calendar)return setTimeout(installOfficialHolidayCalendar2026,0);
+  const label=reason=>String(reason||'').replace(/Hari Raya Waisak\s+2570\s+BE/i,'Hari Raya Waisak 2570').trim().toUpperCase();
+  const publicHoliday=(date,reason)=>calendar[date]={kind:'holiday',reason:label(reason),source:'official'};
+  const collectiveLeave=(date,reason)=>calendar[date]={kind:'leave',reason:label(reason),source:'official'};
+  [
+    ['2026-01-01','Tahun Baru 2026 Masehi'],['2026-01-16','Isra Mikraj Nabi Muhammad SAW'],['2026-02-17','Tahun Baru Imlek 2577 Kongzili'],['2026-03-19','Hari Suci Nyepi (Tahun Baru Saka 1948)'],['2026-03-21','Hari Raya Idulfitri 1447 H'],['2026-03-22','Hari Raya Idulfitri 1447 H'],['2026-04-03','Wafat Yesus Kristus'],['2026-04-05','Kebangkitan Yesus Kristus (Paskah)'],['2026-05-01','Hari Buruh Internasional'],['2026-05-14','Kenaikan Yesus Kristus'],['2026-05-27','Hari Raya Iduladha 1447 H'],['2026-05-31','Hari Raya Waisak 2570'],['2026-06-01','Hari Lahir Pancasila'],['2026-06-16','1 Muharam Tahun Baru Islam 1448 H'],['2026-08-17','Proklamasi Kemerdekaan RI'],['2026-08-25','Maulid Nabi Muhammad SAW'],['2026-12-25','Kelahiran Yesus Kristus']
+  ].forEach(([date,reason])=>publicHoliday(date,reason));
+  [
+    ['2026-02-16','Tahun Baru Imlek 2577 Kongzili'],['2026-03-18','Hari Suci Nyepi (Tahun Baru Saka 1948)'],['2026-03-20','Hari Raya Idulfitri 1447 H'],['2026-03-23','Hari Raya Idulfitri 1447 H'],['2026-03-24','Hari Raya Idulfitri 1447 H'],['2026-05-15','Kenaikan Yesus Kristus'],['2026-05-28','Hari Raya Iduladha 1447 H'],['2026-12-24','Kelahiran Yesus Kristus']
+  ].forEach(([date,reason])=>collectiveLeave(date,reason));
+  /* Re-render all dependent workspaces so the corrected classifications are
+     visible immediately in Absensi, Lemburan, and Laporan Bulanan. */
+  render();
+  window.refreshMonthlyTemperatureData?.();
+  $('#monthlyRoom')?.dispatchEvent(new Event('change',{bubbles:true}));
+  $('#otEmployee')?.dispatchEvent(new Event('change',{bubbles:true}));
+}
+queueMicrotask(installOfficialHolidayCalendar2026);
+
+/* Keep the visual upload control operable in Chromium's embedded preview as
+   well as a normal browser. */
+function strengthenLoginMediaUpload(){
+  const input=$('#loginBackgroundFiles'),label=input?.closest('.login-media-upload');
+  if(!input||!label||label.dataset.uploadReady)return;
+  label.dataset.uploadReady='1';
+  label.tabIndex=0;label.setAttribute('role','button');
+  label.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();input.click();}});
+  input.addEventListener('change',()=>{const status=$('#loginMediaStatus');if(input.files?.length&&status)status.textContent=`Memproses ${input.files.length} media background…`;});
+}
+queueMicrotask(strengthenLoginMediaUpload);
+
+/* Persistent server database bridge.  Browser storage is retained only as a
+   short migration/offline cache; the canonical operational data lives in the
+   local server database and is never refreshed from Google on page load. */
+function installServerDatabaseBridge(){
+  if(window.__opsServerDatabaseBridge)return;
+  window.__opsServerDatabaseBridge=true;
+  // Sesi login bukan preferensi aplikasi. Jangan ikut disalin ke database,
+  // karena snapshot database yang lama dapat menimpa sesi lokal saat aplikasi
+  // dibuka ulang dan memunculkan halaman login secara tidak semestinya.
+  const preferenceKeys=()=>Object.keys(localStorage).filter(key=>key.startsWith('ops-')&&!['ops-internet-report-data','ops-internet-sheet-config','ops-report-data','ops-report-login-users','ops-report-login-background-slides','ops-report-session','ops-report-local-login-paused','ops-google-sheets-temperature-sync','ops-google-sheets-temperature-sync-dual'].includes(key));
+  const snapshotPreferences=()=>Object.fromEntries(preferenceKeys().map(key=>[key,localStorage.getItem(key)]));
+  const request=async(path,options={})=>{
+    const response=await fetch(path,{headers:{'content-type':'application/json',...(options.headers||{})},...options});
+    const payload=await response.json().catch(()=>({ok:false,error:'Respons database tidak valid.'}));
+    if(!response.ok||!payload.ok)throw new Error(payload.error||'Database tidak dapat dihubungi.');
+    return payload;
+  };
+  let databaseReady=false,writeTimer=0,hydrating=false;
+  const status=text=>{const node=$('#googleSheetsDualStatus');if(node)node.textContent=text;};
+  const writeState=(keepalive=false)=>request('/api/state',{method:'POST',keepalive,body:JSON.stringify({data,preferences:snapshotPreferences()})});
+  const queueWrite=()=>{
+    if(!databaseReady||hydrating)return;
+    clearTimeout(writeTimer);
+    writeTimer=setTimeout(()=>writeState().catch(error=>console.warn('Penyimpanan database tertunda:',error.message)),450);
+  };
+  const flushWrite=()=>{
+    if(!databaseReady||hydrating)return;
+    clearTimeout(writeTimer);
+    writeState(true).catch(error=>console.warn('Penyimpanan database gagal:',error.message));
+  };
+  const browserPersist=persist;
+  persist=()=>{browserPersist();queueWrite();};
+  const originalSetItem=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){
+    originalSetItem.call(this,key,value);
+    if(this===localStorage&&String(key).startsWith('ops-'))queueWrite();
+  };
+  window.addEventListener('pagehide',flushWrite);
+  window.addEventListener('ops:database-flush',flushWrite);
+  const renderServerState=async()=>{
+    const state=await request('/api/state');
+    hydrating=true;
+    if(state.initialized&&state.data){
+      Object.assign(data,state.data);
+      // Sesi dan pilihan logout bersifat khusus browser. Nilai lama dari
+      // database tidak boleh mengembalikan/menimpa sesi saat startup.
+      Object.entries(state.preferences||{}).forEach(([key,value])=>{
+        if(!['ops-internet-report-data','ops-internet-sheet-config','ops-report-session','ops-report-local-login-paused'].includes(key))originalSetItem.call(localStorage,key,value);
+      });
+      normalizeStoredCalendarLabels();
+    }
+    else await request('/api/state',{method:'POST',body:JSON.stringify({data,preferences:snapshotPreferences()})});
+    databaseReady=true;hydrating=false;queueWrite();render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+    const sync=state.temperatureSync;
+    $('#googleSheetsTemperatureSyncDual')?.classList.toggle('connection-ready',Boolean(sync?.configured));
+    if(sync?.configured){
+      $('#googleSheetsDualAuto').checked=Boolean(sync.automatic);
+      $('#googleSheetsR610Token').value='';
+      $('#googleSheetsLantai5Token').value='';
+      // Token sengaja tidak pernah dikirim kembali ke browser. Placeholder ini
+      // menjadi bukti visual bahwa token telah tersimpan di database lokal.
+      $('#googleSheetsR610Token').placeholder=sync.sharedToken?'Token bersama sudah tersimpan di database lokal':'Token R.610 sudah tersimpan di database lokal';
+      $('#googleSheetsLantai5Token').placeholder=sync.sharedToken?'Memakai token bersama R.610 yang tersimpan':'Token Lantai 5 sudah tersimpan di database lokal';
+      status(sync.lastSyncAt?`Database lokal aktif • sinkron terakhir ${new Date(sync.lastSyncAt).toLocaleString('id-ID')}`:'Database lokal aktif. Belum ada sinkronisasi.');
+    }else status('Database lokal aktif. Simpan koneksi sekali untuk mengaktifkan sinkronisasi server.');
+  };
+  const configFromForm=()=>({
+    r610Endpoint:String($('#googleSheetsR610Endpoint')?.value||'').trim(),
+    lantai5Endpoint:String($('#googleSheetsLantai5Endpoint')?.value||'').trim(),
+    r610Token:String($('#googleSheetsR610Token')?.value||'').trim(),
+    // Satu token dipakai oleh kedua Web App. Kolom kedua boleh kosong.
+    lantai5Token:String($('#googleSheetsLantai5Token')?.value||'').trim()||String($('#googleSheetsR610Token')?.value||'').trim(),
+    automatic:Boolean($('#googleSheetsDualAuto')?.checked),
+    intervalMinutes:15
+  });
+  const saveConnection=async(showMessage=true)=>{
+    const result=await request('/api/temperature/config',{method:'POST',body:JSON.stringify(configFromForm())});
+    $('#googleSheetsR610Token').value='';$('#googleSheetsLantai5Token').value='';
+    $('#googleSheetsTemperatureSyncDual')?.classList.toggle('connection-ready',Boolean(result.state?.configured));
+    if(result.state?.configured){
+      $('#googleSheetsR610Token').placeholder='✓ Token tersimpan di database lokal';
+      $('#googleSheetsLantai5Token').placeholder='✓ Memakai token tersimpan untuk Lantai 5';
+    }
+    if(showMessage)status(`Token bersama untuk R.610 Kaca dan Lantai 5 tersimpan aman di database lokal. Jadwal server: ${result.state.automatic?'aktif setiap 15 menit':'manual'}.`);
+    return result;
+  };
+  const sync=async()=>{
+    const button=$('#googleSheetsDualSync');
+    if(button)button.disabled=true;
+    try{
+      await saveConnection(false);
+      status('Server database sedang mengambil data dua spreadsheet satu kali…');
+      const result=await request('/api/temperature/sync',{method:'POST',body:'{}'});
+      const state=await request('/api/state');
+      hydrating=true;Object.assign(data,state.data||{});normalizeStoredCalendarLabels();hydrating=false;render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+      status(`Tersimpan di database: ${result.rows} baris • ${new Date(result.updatedAt).toLocaleString('id-ID')}${result.partial?' • sebagian sumber gagal':''}`);
+      toast('Sinkronisasi selesai dan tersimpan di database.');
+    }catch(error){status(`Sinkronisasi gagal: ${error.message}`);toast('Sinkronisasi database gagal.');}
+    finally{if(button)button.disabled=false;}
+  };
+  const bind=()=>{
+    const auto=$('#googleSheetsDualAuto'),save=$('#googleSheetsDualSave'),syncButton=$('#googleSheetsDualSync');
+    if(!auto||!save||!syncButton)return setTimeout(bind,0);
+    /* Disable the legacy browser polling before its delayed handler runs. */
+    auto.checked=false;
+    save.onclick=()=>saveConnection().catch(error=>status(`Koneksi gagal disimpan: ${error.message}`));
+    syncButton.onclick=sync;
+    auto.addEventListener('change',()=>saveConnection().catch(error=>status(`Jadwal server gagal diperbarui: ${error.message}`)));
+  };
+  bind();
+  renderServerState().catch(error=>{
+    databaseReady=false;
+    status(`Database lokal belum berjalan: ${error.message}. Jalankan node server.js.`);
+    console.warn('Database lokal tidak tersedia:',error.message);
+  });
+}
+queueMicrotask(installServerDatabaseBridge);
+
+/*
+ * Final temperature-record contract.
+ * A temperature row has one explicit status: Normal, Abnormal, Izin/Cuti, or
+ * Libur/Tanggal merah.  Keeping this presentation in one final layer avoids
+ * the older monthly renderers erasing the leave reason after a Sheets import.
+ */
+function installTemperatureRecordCompletion(){
+  if(window.__opsTemperatureRecordCompletion)return;
+  window.__opsTemperatureRecordCompletion=true;
+  const detailsKey='ops-monthly-day-details';
+  const readDetails=()=>{try{return JSON.parse(localStorage.getItem(detailsKey)||'{}')}catch{return{}}};
+  const roomKey=value=>String(value||'').toLowerCase().replace(/ruang|server|lantai/g,'').replace(/[^a-z0-9]/g,'');
+  const dateKey=value=>{
+    const match=String(value||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    return match?`${match[3]}-${match[2].padStart(2,'0')}-${match[1].padStart(2,'0')}`:'';
+  };
+  const markerFor=(room,year,month,day)=>`${room}-${year}-${month}-${day}`;
+  const labelFor=(year,month,day)=>new Date(year,month,day).toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const isLeave=status=>/izin|cuti/i.test(String(status||''));
+  const isHoliday=status=>/libur|tanggal merah/i.test(String(status||''));
+  const normalStatus=status=>String(status||'').trim().toLowerCase()==='normal';
+  const safeParaf=value=>String(value||'').startsWith('data:image')?paraf(value):esc(value||'');
+
+  const renderMonthlyRows=()=>{
+    const rows=$('#monthlyTemperatureRows');
+    const room=$('#monthlyRoom')?.value||'Lantai 5';
+    const month=Number($('#monthlyMonth')?.value||0),year=Number($('#monthlyYear')?.value||new Date().getFullYear());
+    if(!rows||Number.isNaN(month)||Number.isNaN(year))return;
+    const records=new Map();
+    data.server.forEach(record=>{if(roomKey(record?.[1])===roomKey(room))records.set(dateKey(record?.[0]),record);});
+    const details=readDetails(),official=window.opsIndonesianHolidays||{};
+    rows.querySelectorAll('tr[data-day]').forEach(row=>{
+      const day=Number(row.dataset.day);if(!day)return;
+      const key=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      const record=records.get(key),manual=details[markerFor(room,year,month,day)],statusText=String(record?.[5]||'').trim(),officialMark=official[key];
+      // Jangan tampilkan prefiks lama dari cache bila tanggal sudah ada pada
+      // kalender resmi 2026.
+      const leave=manual?.kind==='leave'||(!officialMark&&isLeave(statusText));
+      const holiday=!leave&&(manual?.kind==='holiday'||Boolean(officialMark)||isHoliday(statusText));
+      const weekend=[0,6].includes(new Date(year,month,day).getDay());
+      const note=String(manual?.note||officialMark?.reason||statusText||'').trim();
+      row.className='';
+      row.classList.toggle('leave-row',leave);
+      row.classList.toggle('holiday-row',holiday);
+      row.classList.toggle('weekend',weekend&&!leave&&!holiday);
+      row.title=leave||holiday?note:'';
+      const prefix=`<td>${day}</td><td>${String(day).padStart(2,'0')}/${String(month+1).padStart(2,'0')}/${year}</td><td>${esc(labelFor(year,month,day))}</td>`;
+      if(leave||holiday){
+        const reason=note|| (leave?'Cuti / Izin':'Hari libur nasional');
+        row.innerHTML=`${prefix}<td class="temperature-day-reason" colspan="3">${esc(reason)}</td><td></td><td></td><td></td>`;
+      }else{
+        // Status hanya boleh dicentang bila satu pemeriksaan benar-benar
+        // lengkap. Baris impor parsial bukan hasil pemeriksaan valid.
+        const hasRecord=Boolean(record)&&[record?.[2],record?.[3],record?.[4]].every(value=>String(value||'').trim()!==''),abnormal=hasRecord&&!normalStatus(statusText);
+        row.innerHTML=`${prefix}<td>${esc(record?.[2]||'')}</td><td>${esc(record?.[3]||'')}</td><td>${esc(record?.[4]||'')}</td><td class="temperature-status-cell">${hasRecord&&!abnormal?'✓':''}</td><td class="temperature-status-cell">${abnormal?'✓':''}</td><td>${hasRecord?safeParaf(record?.[6]):''}</td>`;
+      }
+    });
+  };
+
+  const enhanceTemperatureModal=()=>{
+    const modalNode=$('#modal'),fields=$('#formFields');
+    if(!modalNode||modalNode.dataset.module!=='server'||!fields||fields.querySelector('#temperatureEntryStatus'))return;
+    const index=modalNode.dataset.index,record=index===''?[]:data.server[Number(index)]||[];
+    const priorStatus=String(record[5]||'Normal').trim();
+    const leave=isLeave(priorStatus),holiday=isHoliday(priorStatus);
+    const selected=leave?'Izin / Cuti':holiday?'Libur / Tanggal merah':normalStatus(priorStatus)?'Normal':'Abnormal';
+    const reason=(leave||holiday)?priorStatus:'';
+    fields.insertAdjacentHTML('beforeend',`<label>Status pemeriksaan<select id="temperatureEntryStatus" required><option ${selected==='Normal'?'selected':''}>Normal</option><option ${selected==='Abnormal'?'selected':''}>Abnormal</option><option ${selected==='Izin / Cuti'?'selected':''}>Izin / Cuti</option><option ${selected==='Libur / Tanggal merah'?'selected':''}>Libur / Tanggal merah</option></select></label><label id="temperatureReasonField" class="temperature-reason-field">Keterangan izin / libur<input id="temperatureEntryReason" type="text" maxlength="90" value="${esc(reason)}" placeholder="Contoh: IZIN KE DOKTER"></label>`);
+    const statusField=$('#temperatureEntryStatus'),reasonField=$('#temperatureReasonField'),reasonInput=$('#temperatureEntryReason');
+    const measurement=[...fields.querySelectorAll('input[type="time"],input[type="number"]')];
+    const update=()=>{
+      const marked=/izin|cuti|libur|tanggal merah/i.test(statusField.value);
+      reasonField.hidden=!marked;
+      reasonInput.required=marked;
+      measurement.forEach(input=>{input.required=!marked;input.disabled=marked;if(marked)input.value='';});
+    };
+    statusField.addEventListener('change',update);update();
+  };
+
+  const baseModal=modal;
+  modal=(module,index=null)=>{baseModal(module,index);if(module==='server')enhanceTemperatureModal();};
+
+  document.addEventListener('click',event=>{
+    if(!event.target.closest('#saveEntry')||$('#modal')?.dataset.module!=='server')return;
+    event.preventDefault();event.stopImmediatePropagation();
+    const modalNode=$('#modal'),index=modalNode.dataset.index,fields=$('#formFields');
+    const dateInput=fields.querySelector('input[type="date"]'),roomInput=fields.querySelector('select'),timeInput=fields.querySelector('input[type="time"]'),numberInputs=[...fields.querySelectorAll('input[type="number"]')];
+    const statusValue=$('#temperatureEntryStatus')?.value||'Normal',reason=$('#temperatureEntryReason')?.value.trim()||'';
+    const marked=/izin|cuti|libur|tanggal merah/i.test(statusValue);
+    if(!dateInput?.value||!roomInput?.value||(!marked&&(!timeInput?.value||numberInputs.length<2||numberInputs.some(input=>!input.value)))||(marked&&!reason)){
+      toast(marked?'Isi keterangan izin atau libur terlebih dahulu.':'Lengkapi tanggal, ruangan, jam, suhu, dan kelembaban terlebih dahulu.');return;
+    }
+    const statusText=marked?reason:statusValue;
+    const old=index===''?[]:data.server[Number(index)]||[];
+    const row=[dateInput.value.split('-').reverse().join('/'),roomInput.value,marked?'':timeInput.value,marked?'':`${numberInputs[0].value}°C`,marked?'':`${numberInputs[1].value}%`,statusText,uploadedParaf||(old[6]||'')];
+    if(index==='')data.server.unshift(row);else data.server[Number(index)]=row;
+    const match=row[0].match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if(match&&marked){const [,day,month,year]=match,details=readDetails();details[markerFor(row[1],Number(year),Number(month)-1,Number(day))]={kind:/izin|cuti/i.test(statusText)?'leave':'holiday',note:statusText};localStorage.setItem(detailsKey,JSON.stringify(details));}
+    uploadedParaf='';persist();window.dispatchEvent(new Event('ops:database-flush'));render();modalNode.classList.add('hidden');setTimeout(renderMonthlyRows,0);
+    // Setelah database lokal sudah menerima perubahan, kirim ke spreadsheet
+    // bila koneksi dua ruangan telah dikonfigurasi. Kegagalan koneksi tidak
+    // membatalkan catatan lokal pengguna.
+    setTimeout(()=>fetch('/api/temperature/push',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).catch(()=>{}),250);
+    toast('Pemeriksaan suhu tersimpan dan rekap bulanan diperbarui.');
+  },true);
+
+  const originalRender=render;
+  render=(...args)=>{const value=originalRender(...args);persist();setTimeout(renderMonthlyRows,70);return value;};
+  ['monthlyMonth','monthlyYear','monthlyRoom','applyMonthlyLeave'].forEach(id=>$('#'+id)?.addEventListener(id==='applyMonthlyLeave'?'click':'change',()=>setTimeout(renderMonthlyRows,30)));
+  new MutationObserver(()=>requestAnimationFrame(renderMonthlyRows)).observe($('#monthlyTemperatureRows'),{childList:true});
+  const style=document.createElement('style');style.id='ops-temperature-record-completion-style';style.textContent='#monthlyTemperature .temperature-day-reason{font-weight:800;letter-spacing:.15px;text-transform:uppercase;text-align:center;white-space:normal!important}#monthlyTemperature .temperature-status-cell{font-size:14px;font-weight:900;color:#0f5132}@media print{#monthlyTemperature .temperature-day-reason{font-size:6.4pt!important}.temperature-status-cell{font-size:7pt!important}}';document.head.append(style);
+  renderMonthlyRows();
+}
+queueMicrotask(installTemperatureRecordCompletion);
+
+/* Kontrol penghapusan suhu hanya menghapus salinan di database lokal OPS.
+   Spreadsheet sumber tidak disentuh; data dapat ditarik kembali lewat tombol
+   sinkronisasi apabila diperlukan. */
+function installTemperatureDeletionControls(){
+  if(window.__opsTemperatureDeletionControls)return;
+  window.__opsTemperatureDeletionControls=true;
+  const section=$('#server'),rows=$('#serverRows');
+  if(!section||!rows)return;
+  const tableWrap=section.querySelector('.table-wrap');
+  if(tableWrap&&!$('#serverDataToolbar'))tableWrap.insertAdjacentHTML('beforebegin','<section id="serverDataToolbar" class="server-data-toolbar"><div><span class="server-data-toolbar-kicker">DATA LOKAL</span><b>Riwayat pemeriksaan suhu</b><small id="serverDataCount"></small></div><button type="button" class="outline danger-action" id="deleteAllServerData" title="Hanya menghapus data suhu dari database lokal">Hapus semua data lokal</button></section>');
+  const decorateRows=()=>{
+    const count=$('#serverDataCount');if(count)count.textContent=`${data.server.length} data tersimpan di database`;
+    rows.querySelectorAll('[data-edit^="server:"]').forEach(editButton=>{
+      const index=String(editButton.dataset.edit||'').split(':')[1];
+      const cell=editButton.closest('td');
+      if(index===undefined||!cell||cell.querySelector(`[data-server-delete-index="${index}"]`))return;
+      const group=document.createElement('div');group.className='server-row-actions';
+      cell.insertBefore(group,editButton);group.append(editButton);
+      group.insertAdjacentHTML('beforeend',`<button type="button" class="outline danger-action server-delete-one" data-server-delete-index="${esc(index)}">Hapus</button>`);
+    });
+  };
+  const removeAt=index=>{
+    if(!Number.isInteger(index)||index<0||index>=data.server.length)return;
+    const record=data.server[index],label=`${record[0]} — ${record[1]}`;
+    if(!confirm(`Hapus pemeriksaan suhu ${label} dari database lokal? Spreadsheet sumber tidak diubah.`))return;
+    data.server.splice(index,1);persist();render();window.refreshMonthlyTemperatureData?.();toast('Satu pemeriksaan suhu dihapus dari database lokal.');
+  };
+  document.addEventListener('click',event=>{
+    const single=event.target.closest('[data-server-delete-index]');
+    if(single){event.preventDefault();event.stopImmediatePropagation();removeAt(Number(single.dataset.serverDeleteIndex));return;}
+    if(!event.target.closest('#deleteAllServerData'))return;
+    event.preventDefault();event.stopImmediatePropagation();
+    const total=data.server.length;
+    if(!total)return toast('Tidak ada data suhu lokal yang perlu dihapus.');
+    if(!confirm(`Hapus seluruh ${total} data suhu dari database lokal? Spreadsheet Google tidak dihapus dan dapat ditarik ulang.`))return;
+    data.server=[];persist();render();window.refreshMonthlyTemperatureData?.();toast('Seluruh data suhu lokal telah dihapus.');
+  },true);
+  new MutationObserver(()=>requestAnimationFrame(decorateRows)).observe(rows,{childList:true,subtree:true});
+  const style=document.createElement('style');style.id='ops-temperature-delete-style';style.textContent='.server-data-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0 10px;padding:13px 15px;border:1px solid #dfe7f2;border-radius:12px;background:linear-gradient(135deg,#fbfdff,#f4f8fe)}.server-data-toolbar>div{display:grid;gap:3px}.server-data-toolbar-kicker{color:#54709c;font-size:10px;font-weight:800;letter-spacing:.1em}.server-data-toolbar b{color:#152c50;font-size:14px}.server-data-toolbar small{color:#6d7e98;font-size:12px}.danger-action{color:#bd2438!important;border-color:#efbac2!important;background:#fffafb!important}.danger-action:hover{background:#fff0f2!important;border-color:#df8190!important}.server-row-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:7px;white-space:nowrap}.server-row-actions button{min-block-size:34px;margin:0!important;padding-inline:11px;font-size:12px}@media(max-width:620px){.server-data-toolbar{align-items:stretch;flex-direction:column}.server-data-toolbar .danger-action{inline-size:100%;min-block-size:42px}.server-row-actions{gap:5px}.server-row-actions button{padding-inline:8px}}';document.head.append(style);
+  decorateRows();
+}
+queueMicrotask(installTemperatureDeletionControls);
+
+/* Satu label resmi dipakai oleh Suhu, Absensi, dan Lemburan. Warna baris
+   menunjukkan jenis hari sehingga awalan "Cuti bersama" tidak perlu dicetak. */
+function normalizeOfficialCalendarLabels(){
+  const calendar=window.opsIndonesianHolidays;
+  if(!calendar)return setTimeout(normalizeOfficialCalendarLabels,0);
+  Object.entries(calendar).forEach(([date,marker])=>{
+    if(marker?.source!=='official')return;
+    let label=String(marker.reason||'').replace(/^cuti bersama\s+/i,'').trim();
+    if(date==='2026-05-31')label='Hari Raya Waisak 2570';
+    marker.reason=label.toUpperCase();
+  });
+  render();window.refreshMonthlyTemperatureData?.();
+}
+queueMicrotask(normalizeOfficialCalendarLabels);
+
+/* Final monthly paraf and work-log workflow.  The signature is deliberately
+   small so it behaves as a paraf in the table, not as a full signature. */
+function installMonthlyParafAndWorkReport(){
+  if(window.__opsMonthlyParafAndWorkReport)return;
+  window.__opsMonthlyParafAndWorkReport=true;
+  // Jangan gunakan Date.parse untuk nama bulan Indonesia (mis. "Mei"),
+  // karena hasilnya berbeda antar-browser dan membuat periode menghilang.
+  const parseDate=value=>{const text=String(value||'').trim(),m=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)return new Date(+m[3],+m[2]-1,+m[1]);const named=text.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)[a-z]*\s+(\d{4})$/i),months={jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11};return named?new Date(+named[3],months[named[2].toLowerCase().slice(0,3)],+named[1]):new Date('invalid');};
+  const stamp=value=>{const d=parseDate(value);return Number.isNaN(d.getTime())?'':`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+  const sharedParaf=()=>{try{return JSON.parse(localStorage.getItem('ops-shared-signatures')||'{}').paraf||''}catch{return''}};
+  const addMonthlyParaf=()=>{
+    const body=$('#monthlyTemperatureRows'),room=$('#monthlyRoom')?.value||'Lantai 5',year=Number($('#monthlyYear')?.value||new Date().getFullYear()),month=Number($('#monthlyMonth')?.value||0);
+    if(!body)return;
+    body.querySelectorAll('tr[data-day]').forEach(row=>{
+      if(row.querySelector('.temperature-day-reason'))return;
+      const key=`${year}-${String(month+1).padStart(2,'0')}-${String(row.dataset.day).padStart(2,'0')}`;
+      const record=data.server.find(item=>String(item?.[1]||'').toLowerCase()===String(room).toLowerCase()&&stamp(item?.[0])===key);
+      const cell=row.cells?.[row.cells.length-1],source=String(record?.[6]||sharedParaf()||'');
+      if(cell&&record&&source.startsWith('data:image')&&!cell.querySelector('img'))cell.innerHTML=paraf(source);
+    });
+  };
+  new MutationObserver(()=>requestAnimationFrame(addMonthlyParaf)).observe($('#monthlyTemperatureRows'),{childList:true,subtree:true});
+  ['monthlyMonth','monthlyYear','monthlyRoom'].forEach(id=>$('#'+id)?.addEventListener('change',()=>setTimeout(addMonthlyParaf,30)));
+  const work=$('#work');if(!work)return;
+  const title=work.querySelector('.section-title'),filter=work.querySelector('.filter');
+  const defaultWorkEndpoint='https://script.google.com/macros/s/AKfycbwIzjFsHRBY832OgFQ3tgcQRpeD8gHNTqUkCvwR5ahuT5VGCHf3jwNTV6nfOD4to6t1/exec';
+  const isWorkWebApp=value=>/^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec\/?$/i.test(String(value||'').trim());
+  if(title&&!$('#workSheetSync'))title.insertAdjacentHTML('afterend',`<details id="workSheetSync" class="work-sheet-sync"><summary><span class="spreadsheet-logo" title="Spreadsheet" aria-label="Spreadsheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h10l4 4v16H5z"/><path d="M15 2v5h5M8 11h8M8 15h8M8 19h8M12 9v10"/></svg></span><b>Sinkronisasi Laporan Pekerjaan</b><small id="workSheetStatus">Memeriksa koneksi…</small></summary><div class="work-sheet-sync-body"><label>URL Web App<input id="workSheetEndpoint" type="url" value="${defaultWorkEndpoint}"></label><label>Token rahasia<input id="workSheetToken" type="password" autocomplete="off" placeholder="Masukkan token Apps Script"></label><div class="work-sheet-buttons"><button type="button" class="outline" id="workSheetSave">Simpan koneksi</button><button type="button" class="outline" id="workSheetPull">Tarik dari spreadsheet</button><button type="button" class="primary" id="workSheetPush">Kirim ke spreadsheet</button></div></div></details>`);
+  if(filter)filter.innerHTML=`<label>Cari<input id="workFilterSearch" placeholder="Judul, detail, atau solusi" oninput="window.__opsApplyWorkFilter?.()"></label><label>Kategori<select id="workFilterCategory" onchange="window.__opsApplyWorkFilter?.()"><option value="">Semua kategori</option><option>Server</option><option>Network</option><option>Access Control</option><option>IP-PBX</option><option>CCTV</option><option>Lain-lain</option></select></label><label>Periode<select id="workFilterPeriod" onchange="window.__opsApplyWorkFilter?.()"><option value="">Semua periode</option></select></label><span id="workFilterResult" class="work-filter-result" aria-live="polite">Menampilkan data…</span><button type="button" class="outline" id="workPrintFiltered">Cetak sesuai filter</button>`;
+  const call=async(path,options={})=>{const response=await fetch(path,{headers:{'content-type':'application/json',...(options.headers||{})},...options}),payload=await response.json().catch(()=>({ok:false,error:'Respons server tidak valid.'}));if(!response.ok||!payload.ok)throw new Error(payload.error||'Koneksi database gagal.');return payload;};
+  const status=text=>{const node=$('#workSheetStatus');if(node)node.textContent=text;};
+  const workTokenSessionKey='ops-work-sheet-token-session';
+  const jsonpWork=(endpoint,token)=>new Promise((resolve,reject)=>{
+    if(!endpoint||!token)return reject(new Error('Masukkan token sekali lagi, lalu klik Simpan koneksi.'));
+    let url;
+    try{url=new URL(endpoint);}catch{return reject(new Error('URL Web App tidak valid.'));}
+    const callback=`opsWork_${Date.now()}_${Math.random().toString(36).slice(2)}`,script=document.createElement('script');
+    const finish=value=>{clearTimeout(timer);delete window[callback];script.remove();value instanceof Error?reject(value):resolve(value);};
+    const timer=setTimeout(()=>finish(new Error('Web App tidak merespons dalam 90 detik.')),90000);
+    url.searchParams.set('token',token);url.searchParams.set('callback',callback);
+    window[callback]=value=>finish(value);
+    script.onerror=()=>finish(new Error('Web App tidak dapat dimuat oleh browser. Periksa deployment /exec.'));
+    script.src=url.toString();document.head.append(script);
+  });
+  const displayWorkDate=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!match)return String(value||'').trim();const months=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];return `${Number(match[1])} ${months[Number(match[2])-1]} ${match[3]}`;};
+  const pullViaBrowser=async()=>{
+    const endpoint=$('#workSheetEndpoint')?.value.trim(),token=sessionStorage.getItem(workTokenSessionKey)||$('#workSheetToken')?.value.trim();
+    status('Server lokal tidak dapat menjangkau Google. Mencoba penarikan aman melalui browser…');
+    const payload=await jsonpWork(endpoint,token);
+    if(!payload?.ok||!Array.isArray(payload.rows))throw new Error(payload?.message||'Respons Web App tidak valid. Pastikan deployment /exec memakai kode terbaru.');
+    const imported=payload.rows.map(row=>[displayWorkDate(row.date),String(row.category||'Lain-lain').trim()||'Lain-lain',String(row.title||'').trim(),String(row.detail||'—').trim()||'—',String(row.solution||'—').trim()||'—']).filter(row=>row[0]&&row[2]);
+    const merged=new Map(data.work.map(row=>[row.slice(0,3).join('|'),row]));imported.forEach(row=>merged.set(row.slice(0,3).join('|'),row));data.work=[...merged.values()];
+    persist();await call('/api/state',{method:'POST',body:JSON.stringify({data})});render();
+    status(`${imported.length} laporan dibaca melalui browser dan tersimpan di database.`);toast('Laporan pekerjaan berhasil dimuat dari spreadsheet.');
+  };
+  const periods=()=>{const select=$('#workFilterPeriod');if(!select)return;const current=select.value,values=[...new Set(data.work.map(row=>{const d=parseDate(row[0]);return Number.isNaN(d.getTime())?'':`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`} ).filter(Boolean))].sort().reverse();select.innerHTML='<option value="">Semua periode</option>'+values.map(value=>{const [year,month]=value.split('-');return `<option value="${value}">${new Date(+year,+month-1,1).toLocaleDateString('id-ID',{month:'long',year:'numeric'})}</option>`}).join('');select.value=values.includes(current)?current:'';};
+  const filtered=()=>{const search=String($('#workFilterSearch')?.value||'').trim().toLowerCase(),category=$('#workFilterCategory')?.value||'',period=$('#workFilterPeriod')?.value||'';return data.work.map((row,index)=>({row,index})).filter(({row})=>{const date=parseDate(row[0]),month=Number.isNaN(date.getTime())?'':`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;return(!category||row[1]===category)&&(!period||month===period)&&(!search||row.join(' ').toLowerCase().includes(search));}).sort((a,b)=>parseDate(b.row[0])-parseDate(a.row[0]));};
+  const renderWork=()=>{periods();const rows=$('#workRows');if(!rows)return;const list=filtered();rows.innerHTML=list.length?list.map(({row,index})=>`<tr><td>${esc(row[0])}</td><td><span class="work-category">${esc(row[1])}</span></td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td><button class="edit-row" data-edit="work:${index}">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" class="empty">Tidak ada laporan yang sesuai dengan filter.</td></tr>';const result=$('#workFilterResult');if(result)result.textContent=`Menampilkan ${list.length} dari ${data.work.length} laporan`;};
+  window.__opsApplyWorkFilter=()=>{renderWork();setTimeout(renderWork,0);};
+  const printWork=()=>{const list=filtered(),period=$('#workFilterPeriod')?.selectedOptions?.[0]?.textContent||'Semua periode',category=$('#workFilterCategory')?.value||'Semua kategori';const rows=list.map(({row},index)=>{const d=parseDate(row[0]),month=Number.isNaN(d.getTime())?'—':d.toLocaleDateString('id-ID',{month:'short',year:'2-digit'});return `<tr><td>${index+1}</td><td>${esc(month)}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td></tr>`}).join('')||'<tr><td colspan="7">Tidak ada data sesuai filter.</td></tr>';const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Laporan Pekerjaan</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:8pt Arial;color:#000}h1{text-align:center;font-size:15pt;margin:0 0 2mm}p{text-align:center;margin:0 0 5mm}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #222;padding:1.4mm;vertical-align:top;overflow-wrap:anywhere}th{background:#c9c9c9;text-align:center;font-weight:700}th:nth-child(1){width:5%}th:nth-child(2){width:8%}th:nth-child(3){width:10%}th:nth-child(4){width:10%}th:nth-child(5){width:22%}th:nth-child(6),th:nth-child(7){width:22.5%}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><h1>LAPORAN PEKERJAAN</h1><p><b>Periode:</b> ${esc(period)} &nbsp; | &nbsp; <b>Kategori:</b> ${esc(category)}</p><table><thead><tr><th>No.</th><th>Bulan</th><th>Tanggal</th><th>Kategori</th><th>Judul</th><th>Detail Permasalahan</th><th>Solusi</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);win.document.close();setTimeout(()=>win.print(),250);};
+  const showSavedTokenState=state=>{const panel=$('#workSheetSync'),input=$('#workSheetToken');panel?.classList.toggle('connection-ready',Boolean(state?.configured));if(input&&state?.configured){input.value='';input.placeholder='✓ Token tersimpan di database lokal';}status(state?.configured?(state.lastSyncAt?`Token tersimpan · sinkron terakhir ${new Date(state.lastSyncAt).toLocaleString('id-ID')}`:'Token tersimpan di database lokal. Koneksi siap digunakan.'):'Masukkan token lalu simpan koneksi.');};
+  const saveConfig=async()=>{const endpoint=$('#workSheetEndpoint').value.trim(),token=$('#workSheetToken').value.trim();if(!isWorkWebApp(endpoint))throw new Error('Gunakan URL Web App yang berakhiran /exec, bukan URL Library (/macros/library/).');const result=await call('/api/work/config',{method:'POST',body:JSON.stringify({endpoint,token})});if(token)sessionStorage.setItem(workTokenSessionKey,token);showSavedTokenState(result.state);return result;};
+  const pull=async()=>{try{status('Mengambil laporan dari spreadsheet…');const result=await call('/api/work/sync',{method:'POST',body:'{}'});Object.assign(data,result.data);persist();render();status(`${result.rows} laporan dibaca dan tersimpan di database.`);toast('Laporan pekerjaan berhasil dimuat dari spreadsheet.');}catch(serverError){try{await pullViaBrowser();}catch(browserError){status(`Gagal: ${browserError.message}`);toast('Sinkronisasi laporan pekerjaan gagal.');}}};
+  const push=async(silent=false)=>{try{const result=await call('/api/work/push',{method:'POST',body:'{}'});status(`${result.written} laporan dikirim ke spreadsheet.`);if(!silent)toast('Laporan pekerjaan berhasil dikirim ke spreadsheet.');}catch(error){status(`Gagal: ${error.message}`);if(!silent)toast('Pengiriman laporan pekerjaan gagal.');}};
+  $('#workSheetSave')?.addEventListener('click',()=>saveConfig().catch(error=>status(`Gagal: ${error.message}`)));
+  $('#workSheetPull')?.addEventListener('click',pull);$('#workSheetPush')?.addEventListener('click',push);$('#workPrintFiltered')?.addEventListener('click',printWork);
+  $('#printAll')?.addEventListener('click',event=>{if(!$('#work')?.classList.contains('active-page'))return;event.preventDefault();event.stopImmediatePropagation();printWork();},true);
+  ['workFilterSearch','workFilterCategory','workFilterPeriod'].forEach(id=>$('#'+id)?.addEventListener(id==='workFilterSearch'?'input':'change',renderWork));
+  document.addEventListener('click',event=>{if(!event.target.closest('#saveEntry')||$('#modal')?.dataset.module!=='work')return;setTimeout(()=>push(true),100);});
+  $('#workImportInput')?.addEventListener('change',()=>setTimeout(()=>push(true),500));
+  const baseRender=render;render=(...args)=>{const output=baseRender(...args);setTimeout(()=>{renderWork();addMonthlyParaf();},0);return output;};
+  call('/api/work/status').then(result=>{const state=result.state;if(state.endpoint&&isWorkWebApp(state.endpoint))$('#workSheetEndpoint').value=state.endpoint;else if(state.endpoint){$('#workSheetEndpoint').value=defaultWorkEndpoint;status('URL Library lama terdeteksi dan diganti dengan URL Web App /exec. Masukkan token lalu simpan koneksi.');return;}showSavedTokenState(state);}).catch(error=>status(`Database lokal belum siap: ${error.message}`));
+  const style=document.createElement('style');style.id='ops-work-report-style';style.textContent='.work-sheet-sync{margin:0 0 14px;border:1px solid #d8e4f4;border-radius:13px;background:linear-gradient(135deg,#fbfdff,#f3f8ff)}.work-sheet-sync.connection-ready{border-color:#9ed8bd;background:linear-gradient(135deg,#fbfffd,#effbf4)}.work-sheet-sync summary{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center;padding:12px 15px;cursor:pointer;color:#173c73}.spreadsheet-logo{display:inline-grid!important;place-items:center;width:25px;height:25px;color:#188038}.spreadsheet-logo svg{width:23px;height:23px;fill:#dff5e6;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.work-sheet-sync.connection-ready .spreadsheet-logo{color:#137a46}.work-sheet-sync summary small{grid-column:2;color:#6d7f9c;font-weight:500}.work-sheet-sync-body{display:grid;grid-template-columns:minmax(250px,1fr) minmax(190px,.6fr) auto;gap:10px;align-items:end;padding:0 15px 15px}.work-sheet-sync label,.filter label,.temperature-sheet-grid label{display:grid;gap:5px;font-size:12px;font-weight:700;color:#465977}.work-sheet-sync input,.filter input,.filter select{min-height:39px;padding:8px 10px;border:1px solid #cdd9ea;border-radius:8px;background:#fff;font:inherit}.work-sheet-sync input::placeholder{color:#16824f;opacity:1}.work-sheet-buttons,.temperature-sheet-buttons{display:flex;gap:8px;flex-wrap:wrap}.work-sheet-buttons button,.temperature-sheet-buttons button,.filter button{min-height:39px;white-space:nowrap}.temperature-sync-description{margin:0;padding:0 15px 12px;color:#51627d;line-height:1.5}.temperature-sheet-grid{display:grid;grid-template-columns:repeat(2,minmax(220px,1fr));gap:10px;padding:0 15px 15px;align-items:end}.temperature-sheet-auto{display:flex!important;grid-template-columns:none!important;align-items:center;gap:7px;padding:9px 0}.temperature-sheet-auto input{min-height:auto!important;width:auto}.temperature-sheet-buttons{justify-content:flex-end}.work-category{display:inline-block;padding:4px 8px;border-radius:999px;background:#edf4ff;color:#28559d;font-size:12px;font-weight:700}.filter{display:flex!important;align-items:end!important;gap:10px!important;flex-wrap:wrap}.filter label:first-child{min-width:220px;flex:1}@media(max-width:850px){.work-sheet-sync-body,.temperature-sheet-grid{grid-template-columns:1fr}.work-sheet-buttons button,.temperature-sheet-buttons button{flex:1}}#monthlyTemperature .paraf-img{display:block;max-width:8mm!important;max-height:3.5mm!important;width:auto!important;height:auto!important;object-fit:contain;margin:auto}@media print{#monthlyTemperature .paraf-img{max-width:7mm!important;max-height:3mm!important}}';document.head.append(style);
+  renderWork();addMonthlyParaf();
+}
+queueMicrotask(installMonthlyParafAndWorkReport);
+
+// Pengaturan warna khusus cetak laporan pekerjaan. Disimpan lokal bersama
+// preferensi OPS Report agar tidak hilang saat halaman dimuat ulang.
+function installWorkPrintPresentation(){
+  const work=$('#work'),filter=work?.querySelector('.filter');
+  if(!work||!filter){setTimeout(installWorkPrintPresentation,0);return;}
+  if($('#workPrintColors'))return;
+  const parseDate=value=>{const text=String(value||'').trim(),numeric=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(numeric)return new Date(+numeric[3],+numeric[2]-1,+numeric[1]);const named=text.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)[a-z]*\s+(\d{4})$/i),months={jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11};return named?new Date(+named[3],months[named[2].toLowerCase().slice(0,3)],+named[1]):new Date('invalid');};
+  const storageKey='ops-work-print-colors';
+  const validColor=(value,fallback)=>/^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):fallback;
+  const readColors=()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem(storageKey)||'{}');
+      return {title:validColor(saved.title,'#ffffff'),header:validColor(saved.header,'#c9c9c9'),body:validColor(saved.body,'#ffffff')};
+    }catch(_){return {title:'#ffffff',header:'#c9c9c9',body:'#ffffff'};}
+  };
+  const initial=readColors();
+  const printButton=$('#workPrintFiltered');
+  printButton?.insertAdjacentHTML('beforebegin',`<fieldset id="workPrintColors" class="work-print-colors"><legend>Warna cetak</legend><label>Judul<input id="workPrintTitleColor" type="color" value="${initial.title}" title="Warna judul laporan"></label><label>Header<input id="workPrintHeaderColor" type="color" value="${initial.header}" title="Warna header tabel"></label><label>Isi<input id="workPrintBodyColor" type="color" value="${initial.body}" title="Warna isi tabel"></label></fieldset>`);
+  const saveColors=()=>{
+    const colors={title:validColor($('#workPrintTitleColor')?.value,'#ffffff'),header:validColor($('#workPrintHeaderColor')?.value,'#c9c9c9'),body:validColor($('#workPrintBodyColor')?.value,'#ffffff')};
+    localStorage.setItem(storageKey,JSON.stringify(colors));
+  };
+  ['workPrintTitleColor','workPrintHeaderColor','workPrintBodyColor'].forEach(id=>$('#'+id)?.addEventListener('input',saveColors));
+  const printStyledWork=()=>{
+    const search=String($('#workFilterSearch')?.value||'').trim().toLowerCase();
+    const category=$('#workFilterCategory')?.value||'';
+    const periodValue=$('#workFilterPeriod')?.value||'';
+    const list=(data.work||[]).map((row,index)=>({row,index})).filter(({row})=>{
+      const date=parseDate(row[0]);
+      const month=Number.isNaN(date.getTime())?'':`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+      return (!category||row[1]===category)&&(!periodValue||month===periodValue)&&(!search||row.join(' ').toLowerCase().includes(search));
+    }).sort((a,b)=>parseDate(b.row[0])-parseDate(a.row[0]));
+    const period=$('#workFilterPeriod')?.selectedOptions?.[0]?.textContent||'Semua periode';
+    const categoryLabel=category||'Semua kategori';
+    const rows=list.map(({row},index)=>{
+      const date=parseDate(row[0]);
+      const month=Number.isNaN(date.getTime())?'—':date.toLocaleDateString('id-ID',{month:'short',year:'2-digit'});
+      return `<tr><td>${index+1}</td><td>${esc(month)}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td></tr>`;
+    }).join('')||'<tr><td colspan="7" class="empty">Tidak ada data sesuai filter.</td></tr>';
+    const colors=readColors();
+    const win=open('','_blank');
+    if(!win){toast('Izinkan pop-up browser untuk mencetak.');return;}
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Laporan Pekerjaan</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:8.3pt Arial;color:#000}.report-title{background:${colors.title};border:1px solid #222;padding:3mm 4mm;margin:0 0 3mm;text-align:center}h1{font-size:15pt;margin:0 0 1.4mm}p{margin:0;font-size:8.5pt}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #222;padding:1.4mm;vertical-align:top;overflow-wrap:anywhere;background:${colors.body}}th{background:${colors.header};text-align:center;font-weight:700}th:nth-child(1),td:nth-child(1){width:4.5%;text-align:center;vertical-align:middle;font-size:7pt;padding:1mm .5mm;white-space:nowrap}th:nth-child(2){width:8%}th:nth-child(3){width:10%}th:nth-child(4){width:10%}th:nth-child(5){width:22%}th:nth-child(6),th:nth-child(7){width:22.75%}.empty{text-align:center!important;font-size:8pt!important}tr{break-inside:avoid}tbody tr:nth-child(50n+1):not(:first-child){break-before:page}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><section class="report-title"><h1>LAPORAN PEKERJAAN</h1><p><b>Periode:</b> ${esc(period)} &nbsp; | &nbsp; <b>Kategori:</b> ${esc(categoryLabel)}</p></section><table><thead><tr><th>No.</th><th>Bulan</th><th>Tanggal</th><th>Kategori</th><th>Judul</th><th>Detail Permasalahan</th><th>Solusi</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
+    win.document.close();setTimeout(()=>win.print(),250);
+  };
+  // Listener capture mencegah template cetak lama terbuka sebelum format baru.
+  printButton?.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();printStyledWork();},true);
+  const style=document.createElement('style');
+  style.id='ops-work-print-colors-style';
+  style.textContent='.work-print-colors{display:flex;align-items:center;gap:7px;margin:0;padding:6px 9px;border:1px solid #d4dfef;border-radius:9px;background:#f8fbff}.work-print-colors legend{padding:0 3px;font-size:11px;font-weight:800;color:#465977}.work-print-colors label{display:flex!important;align-items:center;gap:4px;min-width:auto!important;flex:none!important;font-size:11px!important}.work-print-colors input[type="color"]{width:29px!important;min-height:29px!important;padding:2px!important;border-radius:6px!important;cursor:pointer}@media(max-width:850px){.work-print-colors{width:100%;justify-content:flex-start}}';
+  document.head.append(style);
+}
+queueMicrotask(installWorkPrintPresentation);
+
+// Filter laporan pekerjaan harus selalu merender ulang isi tabel. Handler ini
+// bersifat delegasi sehingga tetap aktif jika halaman/modul dirender kembali.
+// Pagination khusus di bawah sudah menangani filter ini secara tersegmentasi.
+// Penanda dipasang sebelum queueMicrotask berjalan agar renderer lama tidak
+// pernah menulis seluruh ratusan baris kembali saat pengguna berpindah halaman.
+window.__opsUsePagedWorkTable=true;
+function installReliableWorkFilters(){
+  if(window.__opsUsePagedWorkTable)return;
+  let tableObserver=null,queued=false;
+  // Parser mandiri: laporan lama menggunakan "16 Nov 2026", sedangkan hasil
+  // sinkronisasi dapat menggunakan "16/11/2026". Jangan bergantung pada
+  // parser milik modul lain karena setiap modul dimuat terpisah.
+  const parseWorkDate=value=>{
+    const text=String(value||'').trim();
+    const numeric=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if(numeric)return new Date(+numeric[3],+numeric[2]-1,+numeric[1]);
+    const words=text.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)[a-z]*\s+(\d{4})$/i);
+    const months={jan:0,feb:1,mar:2,apr:3,mei:4,jun:5,jul:6,agu:7,sep:8,okt:9,nov:10,des:11};
+    return words?new Date(+words[3],months[words[2].toLowerCase().slice(0,3)],+words[1]):new Date(text);
+  };
+  const renderFilteredRows=()=>{
+    const tableBody=$('#workRows');
+    if(!tableBody)return;
+    const search=String($('#workFilterSearch')?.value||'').trim().toLowerCase();
+    const category=$('#workFilterCategory')?.value||'';
+    const period=$('#workFilterPeriod')?.value||'';
+    const records=(data.work||[]).map((row,index)=>({row,index})).filter(({row})=>{
+      const date=parseWorkDate(row[0]);
+      const rowPeriod=Number.isNaN(date.getTime())?'':`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+      return (!category||row[1]===category)&&(!period||rowPeriod===period)&&(!search||row.join(' ').toLowerCase().includes(search));
+    }).sort((a,b)=>parseWorkDate(b.row[0])-parseWorkDate(a.row[0]));
+    // Render lama menjalankan ulang render() setelah event filter. Hindari
+    // penulisan ulang jika tabel sudah benar agar observer tidak berputar.
+    const expected=records.map(({index})=>String(index)).join('|');
+    const actual=[...tableBody.querySelectorAll('[data-edit^="work:"]')].map(button=>button.dataset.edit.split(':')[1]).join('|');
+    const hasEmpty=Boolean(tableBody.querySelector('.empty'));
+    if(actual===expected&&(records.length>0||hasEmpty)){
+      const existingCount=$('#workFilterResult');
+      if(existingCount)existingCount.textContent=`Menampilkan ${records.length} dari ${(data.work||[]).length} laporan`;
+      return;
+    }
+    tableBody.innerHTML=records.length?records.map(({row,index})=>`<tr><td>${esc(row[0])}</td><td><span class="work-category">${esc(row[1])}</span></td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td><button class="edit-row" data-edit="work:${index}">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" class="empty">Tidak ada laporan yang sesuai dengan filter.</td></tr>';
+    const count=$('#workFilterResult');
+    if(count)count.textContent=`Menampilkan ${records.length} dari ${(data.work||[]).length} laporan`;
+  };
+  const isWorkFilter=target=>['workFilterSearch','workFilterCategory','workFilterPeriod'].includes(target?.id);
+  const applyAfterPageRender=()=>{
+    if(queued)return;
+    queued=true;
+    requestAnimationFrame(()=>{queued=false;renderFilteredRows();});
+  };
+  const bindDirect=()=>{
+    const filter=$('#work .filter');
+    if(!filter)return;
+    if(!$('#workFilterResult'))filter.insertAdjacentHTML('beforeend','<span id="workFilterResult" class="work-filter-result" aria-live="polite"></span>');
+    $('#workFilterSearch').oninput=applyAfterPageRender;
+    $('#workFilterCategory').onchange=applyAfterPageRender;
+    $('#workFilterPeriod').onchange=applyAfterPageRender;
+    applyAfterPageRender();
+    const body=$('#workRows');
+    if(body&&body!==tableObserver?.target){
+      tableObserver?.observer.disconnect();
+      const observer=new MutationObserver(()=>applyAfterPageRender());
+      observer.observe(body,{childList:true,subtree:true});
+      tableObserver={target:body,observer};
+    }
+  };
+  // Handler langsung diperlukan karena modul lama memasang ulang render tabel.
+  // Delegasi tetap dipakai sebagai lapisan cadangan untuk elemen yang dibuat ulang.
+  document.addEventListener('input',event=>{if(isWorkFilter(event.target))applyAfterPageRender();});
+  document.addEventListener('change',event=>{if(isWorkFilter(event.target))applyAfterPageRender();});
+  bindDirect();
+  const filter=$('#work .filter');
+  if(filter)new MutationObserver(bindDirect).observe(filter,{childList:true,subtree:true});
+  const style=document.createElement('style');style.id='ops-work-filter-result-style';style.textContent='.work-filter-result{align-self:center;color:#55708f;font-size:12px;font-weight:700;white-space:nowrap}';document.head.append(style);
+}
+queueMicrotask(installReliableWorkFilters);
+
+// Pagination Laporan Pekerjaan memakai daftar yang sudah difilter. Paginator
+// generik lama membaca semua data sehingga jumlah halamannya salah saat
+// kategori/periode aktif.
+function installFilteredWorkPagination(){
+  const section=$('#work'),oldBody=$('#workRows');
+  if(!section||!oldBody||section.dataset.filteredPagerReady)return;
+  section.dataset.filteredPagerReady='1';
+  // Lepas observer paginator generik yang menempel pada tbody lama agar tidak
+  // bisa menimpa tabel hasil filter.
+  const body=oldBody.cloneNode(false);oldBody.replaceWith(body);
+  let page=1,scheduled=false;
+  const pageSize=50;
+  const parseDate=value=>{
+    const text=String(value||'').trim(),numeric=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if(numeric)return new Date(+numeric[3],+numeric[2]-1,+numeric[1]);
+    const words=text.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)[a-z]*\s+(\d{4})$/i),months={jan:0,feb:1,mar:2,apr:3,mei:4,jun:5,jul:6,agu:7,sep:8,okt:9,nov:10,des:11};
+    return words?new Date(+words[3],months[words[2].toLowerCase().slice(0,3)],+words[1]):new Date(text);
+  };
+  const filtered=()=>{
+    const search=String($('#workFilterSearch')?.value||'').trim().toLowerCase(),category=$('#workFilterCategory')?.value||'',period=$('#workFilterPeriod')?.value||'';
+    return (data.work||[]).map((row,index)=>({row,index})).filter(({row})=>{
+      const date=parseDate(row[0]),stamp=Number.isNaN(date)?'':`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+      return (!category||row[1]===category)&&(!period||stamp===period)&&(!search||row.join(' ').toLowerCase().includes(search));
+    }).sort((a,b)=>parseDate(b.row[0])-parseDate(a.row[0]));
+  };
+  const render=()=>{
+    const list=filtered(),totalPages=Math.max(1,Math.ceil(list.length/pageSize));
+    page=Math.min(Math.max(1,page),totalPages);
+    const first=(page-1)*pageSize,shown=list.slice(first,first+pageSize);
+    const expected=shown.map(({index})=>String(index)).join('|');
+    const actual=[...body.querySelectorAll('[data-edit^="work:"]')].map(button=>button.dataset.edit.split(':')[1]).join('|');
+    const hasEmpty=Boolean(body.querySelector('.empty'));
+    if(actual!==expected||(!shown.length&&!hasEmpty))body.innerHTML=shown.length?shown.map(({row,index})=>`<tr><td>${esc(row[0])}</td><td><span class="work-category">${esc(row[1])}</span></td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td><button class="edit-row" data-edit="work:${index}">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" class="empty">Tidak ada laporan yang sesuai dengan filter.</td></tr>';
+    const result=$('#workFilterResult');
+    if(result)result.textContent=list.length?`Menampilkan ${first+1}–${first+shown.length} dari ${list.length} laporan`:'Menampilkan 0 dari 0 laporan';
+    section.querySelector('.work-filter-pagination')?.remove();
+    if(totalPages>1){
+      const nav=document.createElement('nav');nav.className='data-pagination work-filter-pagination';nav.setAttribute('aria-label','Navigasi halaman laporan pekerjaan');
+      const pages=[...new Set([1,2,page-1,page,page+1,totalPages-1,totalPages].filter(item=>item>=1&&item<=totalPages))].sort((a,b)=>a-b);
+      nav.innerHTML=`<button type="button" data-work-filter-page="${page-1}" ${page===1?'disabled':''}>‹ Sebelumnya</button>${pages.map((number,index)=>`${index&&number-pages[index-1]>1?'<span class="pagination-ellipsis">…</span>':''}<button type="button" data-work-filter-page="${number}" class="${number===page?'active':''}" aria-label="Halaman ${number}">${number}</button>`).join('')}<button type="button" data-work-filter-page="${page+1}" ${page===totalPages?'disabled':''}>Berikutnya ›</button>`;
+      section.querySelector('.table-wrap')?.after(nav);
+    }
+  };
+  const schedule=()=>{if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;render();});};
+  // Filter lama juga dipanggil dari atribut inline pada kontrol. Setelah pager
+  // siap, arahkan panggilan itu ke renderer halaman ini agar tidak kembali
+  // membuat DOM untuk seluruh daftar laporan.
+  window.__opsApplyWorkFilter=()=>{page=1;render();};
+  window.__opsRenderFilteredWorkPage=()=>render();
+  document.addEventListener('input',event=>{if(event.target?.id==='workFilterSearch'){page=1;event.stopImmediatePropagation();schedule();}},true);
+  document.addEventListener('change',event=>{if(['workFilterCategory','workFilterPeriod'].includes(event.target?.id)){page=1;event.stopImmediatePropagation();schedule();}},true);
+  document.addEventListener('click',event=>{const button=event.target.closest('[data-work-filter-page]');if(!button||button.disabled)return;event.preventDefault();event.stopImmediatePropagation();event.stopPropagation();page=Number(button.dataset.workFilterPage)||1;render();},true);
+  new MutationObserver(schedule).observe(body,{childList:true});
+  const style=document.createElement('style');style.id='ops-work-filter-pagination-style';style.textContent='#work .data-pagination:not(.work-filter-pagination){display:none!important}#work .work-filter-pagination{display:flex!important}.work-filter-pagination .pagination-ellipsis{display:inline-grid;place-items:center;width:28px}';document.head.append(style);
+  render();
+}
+queueMicrotask(installFilteredWorkPagination);
+
+// Aplikasi ini dipakai secara lokal pada perangkat admin. Simpan sesi di
+// localStorage agar restart server/tab tidak kembali ke login. Logout tetap
+// disengaja: penanda pause membuat halaman login tetap tampil sampai masuk lagi.
+function installLocalAdminAutoLogin(){
+  const sessionKey='ops-report-session',pauseKey='ops-report-local-login-paused';
+  const readUsers=()=>{try{return JSON.parse(localStorage.getItem('ops-report-login-users')||'[]')}catch{return[]}};
+  const validSession=()=>{try{return JSON.parse(localStorage.getItem(sessionKey)||'null')}catch{return null}};
+  const enter=()=>{
+    const session=validSession();
+    if(!session?.username||localStorage.getItem(pauseKey)==='1')return;
+    sessionStorage.setItem('opsAuth',JSON.stringify(session));
+    $('#login')?.classList.add('hidden');
+    $('#app')?.classList.remove('hidden');
+  };
+  if(!validSession()&&localStorage.getItem(pauseKey)!=='1'){
+    const users=readUsers();
+    const admin=users.find(user=>user.role==='Administrator')||users[0];
+    if(admin?.username){
+      const session=JSON.stringify({username:admin.username});
+      localStorage.setItem(sessionKey,session);
+      sessionStorage.setItem('opsAuth',session);
+    }
+  }
+  $('#logout')?.addEventListener('click',()=>localStorage.setItem(pauseKey,'1'),true);
+  $('#loginBtn')?.addEventListener('click',()=>{
+    // Jalankan setelah validasi kredensial milik login handler selesai.
+    setTimeout(()=>{if(localStorage.getItem(sessionKey))localStorage.removeItem(pauseKey);},0);
+  });
+  enter();
+}
+queueMicrotask(installLocalAdminAutoLogin);
+
+// Jalur cadangan penarikan: bila layanan Node tidak dapat keluar ke Google,
+// browser memuat Web App lewat redirect JSONP lokal. Token tetap berada di
+// database lokal dan tidak ditulis ke halaman/browser.
+function installBrowserSheetPullFallback(){
+  const jsonpFromLocal=(path,params={})=>new Promise((resolve,reject)=>{
+    const callback=`opsLocalSheet_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const url=new URL(path,location.origin),script=document.createElement('script');
+    Object.entries({...params,callback}).forEach(([key,value])=>url.searchParams.set(key,value));
+    const finish=value=>{clearTimeout(timer);delete window[callback];script.remove();value instanceof Error?reject(value):resolve(value);};
+    const timer=setTimeout(()=>finish(new Error('Web App tidak merespons dalam 90 detik.')),90000);
+    window[callback]=value=>finish(value);
+    script.onerror=()=>finish(new Error('Web App tidak dapat dimuat oleh browser. Periksa deployment /exec dan akses "Siapa saja".'));
+    script.src=url.toString();document.head.append(script);
+  });
+  const saveDatabase=async()=>{
+    const response=await fetch('/api/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok)throw new Error(result.error||'Data hasil sinkron tidak dapat disimpan ke database lokal.');
+  };
+  const displayWorkDate=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!match)return String(value||'').trim();const months=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];return `${Number(match[1])} ${months[Number(match[2])-1]} ${match[3]}`;};
+  const workButton=$('#workSheetPull');
+  workButton?.addEventListener('click',async event=>{
+    event.preventDefault();event.stopImmediatePropagation();
+    const status=$('#workSheetStatus');
+    try{
+      workButton.disabled=true;if(status)status.textContent='Menarik laporan pekerjaan melalui browser…';
+      const result=await jsonpFromLocal('/api/work/jsonp');
+      if(!result?.ok||!Array.isArray(result.rows))throw new Error(result?.message||'Respons spreadsheet laporan pekerjaan tidak valid.');
+      const imported=result.rows.map(row=>[displayWorkDate(row.date),String(row.category||'Lain-lain').trim()||'Lain-lain',String(row.title||'').trim(),String(row.detail||'—').trim()||'—',String(row.solution||'—').trim()||'—']).filter(row=>row[0]&&row[2]);
+      const merged=new Map((data.work||[]).map(row=>[row.slice(0,3).join('|'),row]));imported.forEach(row=>merged.set(row.slice(0,3).join('|'),row));data.work=[...merged.values()];
+      await saveDatabase();persist();render();if(status)status.textContent=`${imported.length} laporan pekerjaan berhasil ditarik dan disimpan.`;toast('Laporan pekerjaan berhasil ditarik dari spreadsheet.');
+    }catch(error){if(status)status.textContent=`Gagal sinkron: ${error.message}`;toast('Sinkronisasi laporan pekerjaan gagal.');}
+    finally{workButton.disabled=false;}
+  },true);
+  const normalDate=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return match?`${match[1].padStart(2,'0')}/${match[2].padStart(2,'0')}/${match[3]}`:String(value||'').trim();};
+  const unit=(value,suffix)=>{const text=String(value||'').trim();return text&&!text.includes(suffix)?text+suffix:text;};
+  const normalTime=value=>{const match=String(value||'').match(/(\d{1,2}):(\d{2})(?::\d{2})?/);return match?`${match[1].padStart(2,'0')}:${match[2]}`:String(value||'').trim();};
+  const temperatureButton=$('#googleSheetsDualSync');
+  temperatureButton?.addEventListener('click',async event=>{
+    event.preventDefault();event.stopImmediatePropagation();
+    const status=$('#googleSheetsDualStatus');
+    try{
+      temperatureButton.disabled=true;if(status)status.textContent='Menarik data R.610 Kaca dan Lantai 5 melalui browser…';
+      const outcomes=await Promise.allSettled(['r610','lantai5'].map(source=>jsonpFromLocal('/api/temperature/jsonp',{source})));
+      const rows=[];const failed=[];
+      outcomes.forEach((outcome,index)=>{const room=index===0?'R.610 Kaca':'Lantai 5';if(outcome.status==='fulfilled'&&outcome.value?.ok)rows.push(...(outcome.value.rows||[]).map(row=>({...row,room:row.room||room})));else failed.push(`${room}: ${outcome.reason?.message||outcome.value?.message||'respons tidak valid'}`);});
+      if(!rows.length)throw new Error(failed.join(' • ')||'Tidak ada data suhu yang diterima.');
+      const existing=new Map((data.server||[]).map(row=>[`${normalDate(row[0])}|${row[1]}`,row]));
+      const incoming=rows.map(row=>{const key=`${normalDate(row.date)}|${row.room}`,prior=existing.get(key);return[normalDate(row.date),String(row.room),normalTime(row.time),unit(row.temperature,'°C'),unit(row.humidity,'%'),String(row.status||'Normal'),String(row.paraf||prior?.[6]||'')];}).filter(row=>row[0]&&row[1]);
+      const keys=new Set(incoming.map(row=>`${row[0]}|${row[1]}`));data.server=(data.server||[]).filter(row=>!keys.has(`${normalDate(row[0])}|${row[1]}`));data.server.push(...incoming);
+      await saveDatabase();persist();render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+      if(status)status.textContent=`${incoming.length} data suhu berhasil ditarik dan disimpan.${failed.length?` Sebagian sumber gagal: ${failed.join(' | ')}`:''}`;toast(failed.length?'Sebagian data suhu berhasil ditarik.':'Data suhu berhasil ditarik dari dua spreadsheet.');
+    }catch(error){if(status)status.textContent=`Gagal sinkron: ${error.message}`;toast('Sinkronisasi suhu server gagal.');}
+    finally{temperatureButton.disabled=false;}
+  },true);
+}
+queueMicrotask(installBrowserSheetPullFallback);

@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0b1120" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6bff'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial' font-size='28' font-weight='700' fill='white'%3EOR%3C/text%3E%3C/svg%3E" />
   <title>OPS Report — Bangun Tjipta</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,6 +20,34 @@
   <link rel="stylesheet" href="print-workflows.css" />
   <link rel="stylesheet" href="erp-workspace.css" />
   <link rel="stylesheet" href="erp-final-fixes.css" />
+  <link rel="stylesheet" href="login-experience.css?v=20261120-session-v46" />
+  <link rel="stylesheet" href="responsive.css?v=20261124-layout-v3" />
+  <link rel="stylesheet" href="internet-report.css?v=20261124-v2" />
+  <link rel="stylesheet" href="record-actions.css?v=20261124-v2" />
+  <style>
+    /* Pulihkan tampilan admin sebelum app.js yang besar selesai diproses.
+       Ini menghilangkan kilatan halaman login saat tab/server dimuat ulang. */
+    html.ops-session-restored #login{display:none!important}
+    html.ops-session-restored #app{display:flex!important}
+    html.ops-session-restored body{block-size:auto!important;overflow:auto!important}
+  </style>
+  <script>
+    (function () {
+      var sessionKey='ops-report-session', pauseKey='ops-report-local-login-paused';
+      try {
+        if (localStorage.getItem(pauseKey)==='1') return;
+        var stored=JSON.parse(localStorage.getItem(sessionKey)||'null');
+        if (!stored || !stored.username) {
+          var users=JSON.parse(localStorage.getItem('ops-report-login-users')||'[]');
+          var admin=users.find(function(user){ return user && user.role==='Administrator'; }) || users[0];
+          stored={username:(admin && admin.username) || 'admin@banguntjipta.co.id'};
+          localStorage.setItem(sessionKey,JSON.stringify(stored));
+        }
+        sessionStorage.setItem('opsAuth',JSON.stringify(stored));
+        document.documentElement.classList.add('ops-session-restored');
+      } catch (_) { /* Penyimpanan browser tidak tersedia: tampilkan login. */ }
+    }());
+  </script>
 </head>
 <body>
   <div id="login" class="login-wrap">
@@ -63,5 +92,12 @@
     </main>
   </div>
   <div id="modal" class="modal hidden"><div class="modal-card"><button class="close">×</button><p class="eyebrow">ENTRI BARU</p><h3 id="modalTitle">Buat laporan</h3><div id="formFields"></div><button class="primary wide" id="saveEntry">Simpan laporan</button></div></div>
-  <div id="toast" class="toast hidden"></div><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="app.js?v=20261118-google-sheets-sync-v26"></script>
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js?v=20261126-qa-v83"></script>
+  <script src="responsive.js?v=20261123-compact-nav-v2"></script>
+  <script src="ui-cleanup.js?v=20261123-server-actions-v1"></script>
+  <script src="internet-report.js?v=20261126-qa-v7"></script>
+  <script src="record-actions.js?v=20261124-v3"></script>
+  <!-- XLSX hanya diperlukan saat impor/ekspor; jangan menahan dashboard saat awal dibuka. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </body></html>

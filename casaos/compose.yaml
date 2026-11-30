@@ -1,0 +1,48 @@
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ops_report}
+      MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+  phpmyadmin:
+    image: phpmyadmin:5
+    restart: unless-stopped
+    depends_on:
+      - mysql
+    environment:
+      PMA_HOST: mysql
+    ports:
+      - "127.0.0.1:9191:80"
+  ops-report:
+    build:
+      context: ..
+      dockerfile: casaos/Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      OPS_DB_DRIVER: mysql
+      OPS_MYSQL_HOST: 127.0.0.1
+      OPS_MYSQL_PORT: 3307
+      OPS_MYSQL_DATABASE: ${MYSQL_DATABASE:-ops_report}
+      OPS_MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
+      OPS_MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      PORT: 4173
+    volumes:
+      - ./data:/app/data
+  # Tidak membuka port ke internet. Aktifkan hanya sesudah Cloudflare Access
+  # dibuat untuk hostname OPS Report (lihat PANDUAN.md).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    network_mode: host
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+volumes:
+  mysql_data:
