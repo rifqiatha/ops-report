@@ -43,6 +43,9 @@ services:
     restart: unless-stopped
     profiles: ["tunnel"]
     network_mode: host
-    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    # Connector produksi berada di /DATA/AppData/cloudflared-ops. Nilai default
+    # ini membuat `docker compose config` dan deploy aplikasi tetap berjalan
+    # tanpa perlu menyalin token tunnel ke checkout sumber GitHub.
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
 volumes:
   mysql_data:
