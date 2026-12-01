@@ -473,7 +473,9 @@ function installEditableMonthlyDayNotes(){
       delete details[id];
       delete legacy[id];
     }else{
-      details[id]={kind,note:note|| (kind==='leave'?'Cuti / Izin':'Tanggal merah / libur')};
+      // Warna sudah menjelaskan jenis hari. Simpan teks hanya bila pengguna
+      // benar-benar menuliskan keterangan, agar tanggal merah biasa tetap bersih.
+      details[id]={kind,note};
       legacy[id]=kind==='leave'?true:'holiday';
     }
     write(detailsKey,details);
@@ -2126,6 +2128,15 @@ function installTemperatureRecordCompletion(){
   window.__opsTemperatureRecordCompletion=true;
   const detailsKey='ops-monthly-day-details';
   const readDetails=()=>{try{return JSON.parse(localStorage.getItem(detailsKey)||'{}')}catch{return{}}};
+  const removeLegacyHolidayLabels=()=>{
+    const details=readDetails();let changed=false;
+    Object.values(details).forEach(detail=>{
+      if(detail?.kind==='holiday'&&/^(?:tanggal merah\s*\/\s*libur|libur\s*\/\s*tanggal merah|hari libur nasional)$/i.test(String(detail.note||'').trim())){
+        detail.note='';changed=true;
+      }
+    });
+    if(changed)localStorage.setItem(detailsKey,JSON.stringify(details));
+  };
   const roomKey=value=>String(value||'').toLowerCase().replace(/ruang|server|lantai/g,'').replace(/[^a-z0-9]/g,'');
   const dateKey=value=>{
     const match=String(value||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -2136,6 +2147,10 @@ function installTemperatureRecordCompletion(){
   const isLeave=status=>/izin|cuti/i.test(String(status||''));
   const isHoliday=status=>/libur|tanggal merah/i.test(String(status||''));
   const normalStatus=status=>String(status||'').trim().toLowerCase()==='normal';
+  const visibleHolidayNote=value=>{
+    const note=String(value||'').trim();
+    return /^(?:tanggal merah\s*\/\s*libur|libur\s*\/\s*tanggal merah|hari libur nasional)$/i.test(note)?'':note;
+  };
   const safeParaf=value=>String(value||'').startsWith('data:image')?paraf(value):esc(value||'');
 
   const renderMonthlyRows=()=>{
@@ -2155,15 +2170,17 @@ function installTemperatureRecordCompletion(){
       const leave=manual?.kind==='leave'||(!officialMark&&isLeave(statusText));
       const holiday=!leave&&(manual?.kind==='holiday'||Boolean(officialMark)||isHoliday(statusText));
       const weekend=[0,6].includes(new Date(year,month,day).getDay());
-      const note=String(manual?.note||officialMark?.reason||statusText||'').trim();
+      // Nama hari libur resmi tetap tersedia di kalender/internal tooltip,
+      // tetapi tidak dicetak di baris merah kecuali pengguna memberi catatan.
+      const note=leave?String(manual?.note||statusText||'').trim():visibleHolidayNote(manual?.note||(!officialMark&&statusText)||'');
       row.className='';
       row.classList.toggle('leave-row',leave);
       row.classList.toggle('holiday-row',holiday);
       row.classList.toggle('weekend',weekend&&!leave&&!holiday);
       row.title=leave||holiday?note:'';
       const prefix=`<td>${day}</td><td>${String(day).padStart(2,'0')}/${String(month+1).padStart(2,'0')}/${year}</td><td>${esc(labelFor(year,month,day))}</td>`;
-      if(leave||holiday){
-        const reason=note|| (leave?'Cuti / Izin':'Hari libur nasional');
+      if(leave||(holiday&&note)){
+        const reason=note||'Cuti / Izin';
         row.innerHTML=`${prefix}<td class="temperature-day-reason" colspan="3">${esc(reason)}</td><td></td><td></td><td></td>`;
       }else{
         // Status hanya boleh dicentang bila satu pemeriksaan benar-benar
@@ -2204,8 +2221,9 @@ function installTemperatureRecordCompletion(){
     const dateInput=fields.querySelector('input[type="date"]'),roomInput=fields.querySelector('select'),timeInput=fields.querySelector('input[type="time"]'),numberInputs=[...fields.querySelectorAll('input[type="number"]')];
     const statusValue=$('#temperatureEntryStatus')?.value||'Normal',reason=$('#temperatureEntryReason')?.value.trim()||'';
     const marked=/izin|cuti|libur|tanggal merah/i.test(statusValue);
-    if(!dateInput?.value||!roomInput?.value||(!marked&&(!timeInput?.value||numberInputs.length<2||numberInputs.some(input=>!input.value)))||(marked&&!reason)){
-      toast(marked?'Isi keterangan izin atau libur terlebih dahulu.':'Lengkapi tanggal, ruangan, jam, suhu, dan kelembaban terlebih dahulu.');return;
+    const leaveStatus=/izin|cuti/i.test(statusValue);
+    if(!dateInput?.value||!roomInput?.value||(!marked&&(!timeInput?.value||numberInputs.length<2||numberInputs.some(input=>!input.value)))||(leaveStatus&&!reason)){
+      toast(leaveStatus?'Isi keterangan izin atau cuti terlebih dahulu.':'Lengkapi tanggal, ruangan, jam, suhu, dan kelembaban terlebih dahulu.');return;
     }
     const statusText=marked?reason:statusValue;
     const old=index===''?[]:data.server[Number(index)]||[];
@@ -2226,6 +2244,7 @@ function installTemperatureRecordCompletion(){
   ['monthlyMonth','monthlyYear','monthlyRoom','applyMonthlyLeave'].forEach(id=>$('#'+id)?.addEventListener(id==='applyMonthlyLeave'?'click':'change',()=>setTimeout(renderMonthlyRows,30)));
   new MutationObserver(()=>requestAnimationFrame(renderMonthlyRows)).observe($('#monthlyTemperatureRows'),{childList:true});
   const style=document.createElement('style');style.id='ops-temperature-record-completion-style';style.textContent='#monthlyTemperature .temperature-day-reason{font-weight:800;letter-spacing:.15px;text-transform:uppercase;text-align:center;white-space:normal!important}#monthlyTemperature .temperature-status-cell{font-size:14px;font-weight:900;color:#0f5132}@media print{#monthlyTemperature .temperature-day-reason{font-size:6.4pt!important}.temperature-status-cell{font-size:7pt!important}}';document.head.append(style);
+  removeLegacyHolidayLabels();
   renderMonthlyRows();
 }
 queueMicrotask(installTemperatureRecordCompletion);
