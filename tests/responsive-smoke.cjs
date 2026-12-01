@@ -64,6 +64,41 @@ async function ready(page) {
   assert(tabletDrawer.toggleRight <= tabletDrawer.sidebarWidth - 10 && tabletDrawer.toggleLeft >= 200, `tablet close placement: ${JSON.stringify(tabletDrawer)}`);
   assert.notEqual(tabletDrawer.activeBackground, 'rgb(29, 49, 85)', `tablet active contrast: ${JSON.stringify(tabletDrawer)}`);
   assert.equal(tabletDrawer.overflow, false, 'tablet drawer horizontal overflow');
+  await tablet.locator('.responsive-nav-toggle').click();
+  await tablet.evaluate(() => show('server'));
+  await tablet.waitForTimeout(120);
+  const serverFilter = await tablet.evaluate(() => {
+    const filter = document.querySelector('#server .filter').getBoundingClientRect();
+    const controls = [...document.querySelectorAll('#server .filter select')].map(node => node.getBoundingClientRect());
+    return {
+      filterWidth: filter.width,
+      controlCount: controls.length,
+      clipped: controls.some(box => box.left < filter.left - 1 || box.right > filter.right + 1),
+      overflow: document.documentElement.scrollWidth > innerWidth
+    };
+  });
+  assert.equal(serverFilter.controlCount, 3, `server filter controls: ${JSON.stringify(serverFilter)}`);
+  assert.equal(serverFilter.clipped, false, `server filter is clipped: ${JSON.stringify(serverFilter)}`);
+  assert.equal(serverFilter.overflow, false, 'server filter horizontal overflow');
+  await tablet.evaluate(() => show('monthly'));
+  await tablet.waitForTimeout(120);
+  const monthlyActions = await tablet.evaluate(() => {
+    const title = document.querySelector('#monthly .section-title').getBoundingClientRect();
+    const controls = [...document.querySelectorAll('#monthlyRoom,#monthlyPrint,[data-universal-upload="monthly"]')]
+      .map(node => node.getBoundingClientRect());
+    return {
+      count: controls.length,
+      clipped: controls.some(box => box.left < title.left - 1 || box.right > title.right + 1),
+      overflow: document.documentElement.scrollWidth > innerWidth
+    };
+  });
+  assert(monthlyActions.count >= 2, `monthly controls missing: ${JSON.stringify(monthlyActions)}`);
+  assert.equal(monthlyActions.clipped, false, `monthly actions are clipped: ${JSON.stringify(monthlyActions)}`);
+  assert.equal(monthlyActions.overflow, false, 'monthly actions horizontal overflow');
+  await tablet.evaluate(() => show('attendance'));
+  await tablet.waitForTimeout(120);
+  const weekendStatus = await tablet.locator('#attendanceRows tr.attendance-public-holiday .status').first().textContent();
+  assert.equal(weekendStatus.trim(), 'Libur', `weekend status should be Libur, got: ${weekendStatus}`);
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   errors = errors.concat(await ready(phone));

@@ -1,16 +1,77 @@
 /* Loaded last: these placement rules must win over feature styles that are
    inserted by older modules at runtime. */
 body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons{
-  display:flex!important;
+  display:grid!important;
   grid-column:1/-1!important;
-  justify-content:flex-start!important;
-  inline-size:auto!important;
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  justify-content:stretch!important;
+  inline-size:100%!important;
   gap:9px!important;
 }
 body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons button{
-  flex:0 0 auto!important;
-  inline-size:auto!important;
-  min-inline-size:178px!important;
+  inline-size:100%!important;
+  min-inline-size:0!important;
+}
+
+/* Final layout guard for controls that used to inherit incompatible flex
+   rules from legacy modules.  The controls now use their available width
+   instead of creating a clipped third column or an empty action row. */
+body #server .filter{
+  display:grid!important;
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  align-items:end!important;
+  gap:10px!important;
+}
+body #server .filter .period-label,
+body #server .filter label{min-inline-size:0!important}
+body #server .filter select{inline-size:100%!important;min-inline-size:0!important}
+
+body #monthly .section-title{align-items:end!important}
+body #monthly .section-title>div:last-child{
+  display:grid!important;
+  grid-template-columns:minmax(132px,.72fr) minmax(0,1.28fr)!important;
+  align-items:stretch!important;
+  gap:10px!important;
+  min-inline-size:0!important;
+}
+body #monthly .monthly-print-controls{display:contents!important}
+body #monthly #monthlyRoom,
+body #monthly #monthlyPrint{inline-size:100%!important;min-inline-size:0!important;white-space:normal!important}
+body #monthly .section-title [data-universal-upload="monthly"]{
+  grid-column:1/-1!important;
+  inline-size:100%!important;
+  justify-content:center!important;
+}
+
+/* Weekend and public-holiday rows retain their meaning without turning the
+   status cell into a hard-to-read red stack. */
+body #attendanceRows tr.attendance-public-holiday td{
+  background:#fff1f2!important;
+  color:#7f1d2d!important;
+  font-weight:650!important;
+}
+body #attendanceRows tr.attendance-public-holiday td:first-child,
+body #attendanceRows tr.attendance-public-holiday td:nth-child(2){
+  background:#fee2e2!important;
+}
+body #attendanceRows tr.attendance-public-holiday .status{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  max-inline-size:100%!important;
+  padding:4px 8px!important;
+  border-radius:999px!important;
+  background:#fff!important;
+  color:#9f1239!important;
+  font-size:11px!important;
+  line-height:1.2!important;
+  text-align:center!important;
+}
+body #attendanceRows .attendance-day-note{
+  color:#9f1239!important;
+  font-size:10px!important;
+  font-weight:700!important;
+  line-height:1.25!important;
 }
 
 /* Keep report filters dense on desktop, including the colour controls and
@@ -27,9 +88,13 @@ body #work .work-filter-summary{margin:8px 0 10px!important;color:#55708f!import
   body #work .filter{grid-template-columns:minmax(220px,1fr) minmax(145px,.55fr) minmax(145px,.55fr) max-content!important}
 }
 @media(max-width:680px){
-  body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons{display:grid!important;grid-template-columns:1fr 1fr!important;inline-size:100%!important}
+  body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons{display:grid!important;grid-template-columns:1fr!important;inline-size:100%!important}
   body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons button{inline-size:100%!important;min-inline-size:0!important}
   body #work .filter{grid-template-columns:1fr!important}
+  body #server .filter{grid-template-columns:1fr!important}
+  body #monthly .section-title{align-items:stretch!important}
+  body #monthly .section-title>div:last-child{grid-template-columns:1fr!important}
+  body #monthly .section-title [data-universal-upload="monthly"]{grid-column:auto!important}
 }
 
 /* Navigation has three deliberately separate layouts. Older modules inject
