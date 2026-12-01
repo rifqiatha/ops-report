@@ -2640,3 +2640,67 @@ function installBrowserSheetPullFallback(){
   },true);
 }
 queueMicrotask(installBrowserSheetPullFallback);
+
+/* Receipt attachments are uploaded separately from application state so a
+   photo never inflates the MySQL JSON state or blocks normal save/sync. OCR is
+   loaded only after the user asks to read a receipt. */
+function installReimbursementReceiptUpload(){
+  const maxInputBytes=12*1024*1024;
+  const receiptCode=modal=>String(modal.querySelector('#rblNumber')?.value||modal.dataset.receiptCode||'').trim();
+  const generatedCode=()=>`RB-${new Date().getFullYear()}-${String((data.reimburse||[]).length+1).padStart(3,'0')}`;
+  const setStatus=(modal,message)=>{const node=modal.querySelector('.receipt-upload-status');if(node)node.textContent=message;};
+  const fileToData=blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Foto tidak dapat dibaca.'));reader.onload=()=>resolve(String(reader.result));reader.readAsDataURL(blob);});
+  const compactImage=async file=>{
+    if(!file?.type.startsWith('image/'))throw new Error('Pilih foto struk berformat gambar.');
+    if(file.size>maxInputBytes)throw new Error('Foto awal maksimal 12 MB. Ambil foto ulang dengan resolusi lebih kecil.');
+    const source=URL.createObjectURL(file);
+    try{
+      const image=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(image.width,image.height));
+      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+      canvas.getContext('2d',{alpha:false}).drawImage(image,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));
+      image.close?.();
+      if(!blob||blob.size>2*1024*1024)throw new Error('Foto masih terlalu besar setelah dikompresi. Gunakan foto yang lebih dekat atau lebih terang.');
+      return blob;
+    }finally{URL.revokeObjectURL(source);}
+  };
+  const upload=async modal=>{
+    const pending=modal._receiptBlob;if(!pending)return;
+    const id=receiptCode(modal);if(!/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(id))throw new Error('Isi nomor reimbursement terlebih dahulu sebelum menyimpan struk.');
+    const panel=modal.querySelector('.receipt-upload');panel?.classList.add('working');setStatus(modal,'Menyimpan foto struk dengan aman…');
+    try{
+      const response=await fetch('/api/reimbursements/receipt',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,filename:`${id}-struk.jpg`,mimeType:'image/jpeg',data:await fileToData(pending)})});
+      const result=await response.json().catch(()=>({}));if(!response.ok||!result.ok)throw new Error(result.error||'Foto struk gagal disimpan.');
+      modal._receiptBlob=null;setStatus(modal,'Foto struk tersimpan di database lokal.');
+    }finally{panel?.classList.remove('working');}
+  };
+  const numberFromText=text=>{const lines=String(text||'').split(/\n+/).map(line=>line.trim()).filter(Boolean);const totalLine=[...lines].reverse().find(line=>/(grand\s*total|total\s*(bayar|akhir|harga)?|jumlah\s*bayar)/i.test(line));const source=totalLine||lines.slice(-8).join(' ');const values=[...source.matchAll(/(?:rp\.?\s*)?([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})/gi)].map(match=>Number(match[1].replace(/[^0-9]/g,''))).filter(value=>value>0);return values.at(-1)||0;};
+  const readReceipt=async modal=>{
+    const blob=modal._receiptBlob;if(!blob)throw new Error('Pilih foto struk terlebih dahulu.');
+    const panel=modal.querySelector('.receipt-upload');panel?.classList.add('working');setStatus(modal,'Menyiapkan pembaca struk (hanya saat digunakan)…');
+    let worker;
+    try{
+      const {createWorker}=await import('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.esm.min.js');
+      worker=await createWorker('eng');setStatus(modal,'Membaca teks pada struk…');
+      const result=await worker.recognize(blob);const text=result?.data?.text||'',amount=numberFromText(text);
+      const date=text.match(/\b(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})\b/)?.[1];
+      const amountInput=modal.querySelector('[data-rbl-amount]');if(amount&&amountInput)amountInput.value=String(amount);
+      if(date)setStatus(modal,`Teks terbaca. Total ${amount?`Rp${amount.toLocaleString('id-ID')}`:'tidak terdeteksi'}${date?`, tanggal ${date}`:''}. Periksa sebelum simpan.`);
+      else setStatus(modal,`Teks terbaca. Total ${amount?`Rp${amount.toLocaleString('id-ID')}`:'belum terdeteksi'} — periksa dan isi manual bila perlu.`);
+    }finally{await worker?.terminate?.();panel?.classList.remove('working');}
+  };
+  const enhance=modal=>{
+    if(!modal?.matches('.rb-letter-modal')||modal.dataset.receiptReady)return;
+    modal.dataset.receiptReady='1';modal.dataset.receiptCode=receiptCode(modal)||generatedCode();
+    const items=modal.querySelector('.rb-letter-items');if(!items)return;
+    items.insertAdjacentHTML('beforebegin',`<section class="receipt-upload"><div class="receipt-upload-head"><div><h4>Foto struk</h4><p>Ambil foto dari kamera HP atau pilih file dari desktop. Foto dikompresi sebelum diunggah agar penyimpanan dan sinkronisasi tetap ringan.</p></div></div><div class="receipt-upload-actions"><label class="outline">Unggah foto<input id="rblReceiptFile" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><button type="button" class="outline" id="rblReadReceipt">Baca otomatis</button></div><small class="receipt-upload-status">Belum ada foto struk.</small><img class="receipt-preview" alt="Pratinjau foto struk"></section>`);
+    const input=modal.querySelector('#rblReceiptFile'),preview=modal.querySelector('.receipt-preview');
+    const existing=receiptCode(modal);if(/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(existing)){preview.src=`/api/reimbursements/${encodeURIComponent(existing)}/receipt`;preview.onload=()=>{preview.classList.add('visible');setStatus(modal,'Foto struk tersimpan di database lokal.');};}
+    input.onchange=async()=>{try{modal._receiptBlob=await compactImage(input.files?.[0]);preview.src=URL.createObjectURL(modal._receiptBlob);preview.classList.add('visible');setStatus(modal,'Foto siap. Klik Baca otomatis untuk mengisi total, lalu Simpan.');}catch(error){input.value='';setStatus(modal,error.message);toast(error.message);}};
+    modal.querySelector('#rblReadReceipt').onclick=()=>readReceipt(modal).catch(error=>{setStatus(modal,`Tidak dapat membaca otomatis: ${error.message}`);toast('Pembacaan struk gagal; data tetap dapat diisi manual.');});
+    ['#rblSave','#rblPrint'].forEach(selector=>{const button=modal.querySelector(selector),original=button?.onclick;if(!button||!original)return;button.onclick=async()=>{try{await upload(modal);}catch(error){setStatus(modal,error.message);toast(error.message);return;}return original();};});
+  };
+  new MutationObserver(()=>document.querySelectorAll('.rb-letter-modal').forEach(enhance)).observe(document.body,{childList:true,subtree:true});
+  document.querySelectorAll('.rb-letter-modal').forEach(enhance);
+}
+queueMicrotask(installReimbursementReceiptUpload);

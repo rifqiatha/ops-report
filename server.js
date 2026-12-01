@@ -21,6 +21,7 @@ const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_P
 const databaseDirectory = path.dirname(databasePath);
 const maxBodyBytes = 8 * 1024 * 1024;
 const maxStateBytes = 6 * 1024 * 1024;
+const maxReceiptBytes = 2 * 1024 * 1024;
 let scheduledSync = null;
 let syncInProgress = false;
 let sqlite = null;
@@ -63,6 +64,7 @@ async function connection() {
       mysqlPool = mysql.createPool({host:process.env.OPS_MYSQL_HOST || '127.0.0.1', port:Number(process.env.OPS_MYSQL_PORT || 3306), user:process.env.OPS_MYSQL_USER || 'root', password:process.env.OPS_MYSQL_PASSWORD || '', database:process.env.OPS_MYSQL_DATABASE || 'ops_report', connectionLimit:5, charset:'utf8mb4'});
       await mysqlPool.query('CREATE TABLE IF NOT EXISTS app_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
       await mysqlPool.query('CREATE TABLE IF NOT EXISTS internet_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+      await mysqlPool.query('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id VARCHAR(100) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
     }
     return mysqlPool;
   }
@@ -71,6 +73,7 @@ async function connection() {
     sqlite = new DatabaseSync(databasePath);
     sqlite.exec('CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
     sqlite.exec('CREATE TABLE IF NOT EXISTS internet_state (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    sqlite.exec('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime_type TEXT NOT NULL, content BLOB NOT NULL, updated_at TEXT NOT NULL)');
   }
   return sqlite;
 }
@@ -130,6 +133,37 @@ async function requestBody(request) {
   }
   if (!chunks.length) return {};
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function receiptId(value) {
+  const id = String(value || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(id)) throw new Error('Nomor reimbursement untuk struk tidak valid.');
+  return id;
+}
+
+function receiptUpload(value) {
+  const id = receiptId(value.id);
+  const mimeType = String(value.mimeType || '').toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error('Struk harus berupa foto JPG, PNG, atau WebP.');
+  const encoded = String(value.data || '').replace(/^data:[^;]+;base64,/, '');
+  if (!encoded || !/^[A-Za-z0-9+/=]+$/.test(encoded)) throw new Error('Foto struk tidak valid.');
+  const content = Buffer.from(encoded, 'base64');
+  if (!content.length || content.length > maxReceiptBytes) throw new Error('Ukuran foto struk maksimal 2 MB setelah dikompresi.');
+  const filename = path.basename(String(value.filename || 'struk.jpg')).slice(0, 255) || 'struk.jpg';
+  return { id, mimeType, content, filename };
+}
+
+async function saveReceipt(value) {
+  const receipt = receiptUpload(value), updatedAt = new Date().toISOString(), db = await connection();
+  if (useMysql) await db.execute('INSERT INTO reimbursement_receipts (reimbursement_id,filename,mime_type,content,updated_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE filename=VALUES(filename), mime_type=VALUES(mime_type), content=VALUES(content), updated_at=VALUES(updated_at)', [receipt.id, receipt.filename, receipt.mimeType, receipt.content, updatedAt]);
+  else db.prepare('INSERT INTO reimbursement_receipts (reimbursement_id,filename,mime_type,content,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(reimbursement_id) DO UPDATE SET filename=excluded.filename, mime_type=excluded.mime_type, content=excluded.content, updated_at=excluded.updated_at').run(receipt.id, receipt.filename, receipt.mimeType, receipt.content, updatedAt);
+  return { filename: receipt.filename, updatedAt };
+}
+
+async function readReceipt(id) {
+  const db = await connection();
+  if (useMysql) { const [rows] = await db.execute('SELECT filename,mime_type,content,updated_at FROM reimbursement_receipts WHERE reimbursement_id=?', [id]); return rows[0] || null; }
+  return db.prepare('SELECT filename,mime_type,content,updated_at FROM reimbursement_receipts WHERE reimbursement_id=?').get(id) || null;
 }
 
 function safeData(value) {
@@ -567,6 +601,14 @@ const server = http.createServer(async (request, response) => {
   const requestUrl = new URL(request.url, `http://${host}:${port}`);
   try {
     if (requestUrl.pathname === '/api/health' && request.method === 'GET') return json(response, 200, { ok: true, service: 'ops-report-local-db' });
+    if (requestUrl.pathname === '/api/reimbursements/receipt' && request.method === 'POST') return json(response, 200, { ok: true, ...(await saveReceipt(await requestBody(request))) });
+    const receiptMatch = requestUrl.pathname.match(/^\/api\/reimbursements\/([A-Za-z0-9_-]+)\/receipt$/);
+    if (receiptMatch && request.method === 'GET') {
+      const receipt = await readReceipt(receiptId(receiptMatch[1]));
+      if (!receipt) return text(response, 404, 'Struk belum diunggah.');
+      response.writeHead(200, { 'content-type': receipt.mime_type, 'content-length': receipt.content.length, 'content-disposition': `inline; filename="${receipt.filename.replace(/["\\]/g, '')}"`, 'cache-control': 'private, no-store' });
+      return response.end(receipt.content);
+    }
     if (requestUrl.pathname === '/api/state' && request.method === 'GET') return json(response, 200, publicState(await readDatabase()));
     if (requestUrl.pathname === '/api/state' && request.method === 'POST') {
       const body = await requestBody(request);
