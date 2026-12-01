@@ -166,6 +166,21 @@ async function readReceipt(id) {
   return db.prepare('SELECT filename,mime_type,content,updated_at FROM reimbursement_receipts WHERE reimbursement_id=?').get(id) || null;
 }
 
+// Lampiran hanya sah bila nomor reimbursement-nya masih ada pada state utama.
+// Pembersihan ini sengaja tidak menyentuh tabel laporan lain atau foto yang
+// masih terhubung ke pengajuan aktif.
+async function removeOrphanReceipts(reimbursements) {
+  const ids = [...new Set((reimbursements || []).map(row => String(row?.[0] || '').trim()).filter(id => /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(id)))];
+  const db = await connection();
+  if (useMysql) {
+    if (!ids.length) { const [result] = await db.query('DELETE FROM reimbursement_receipts'); return result.affectedRows || 0; }
+    const [result] = await db.query(`DELETE FROM reimbursement_receipts WHERE reimbursement_id NOT IN (${ids.map(() => '?').join(',')})`, ids);
+    return result.affectedRows || 0;
+  }
+  if (!ids.length) return db.prepare('DELETE FROM reimbursement_receipts').run().changes;
+  return db.prepare(`DELETE FROM reimbursement_receipts WHERE reimbursement_id NOT IN (${ids.map(() => '?').join(',')})`).run(...ids).changes;
+}
+
 function safeData(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Format data aplikasi tidak valid.');
   const modules = ['attendance', 'work', 'server', 'reimburse', 'request'];
@@ -624,7 +639,8 @@ const server = http.createServer(async (request, response) => {
       database.initialized = true;
       database.updatedAt = new Date().toISOString();
       await writeDatabase(database);
-      return json(response, 200, { ok: true, updatedAt: database.updatedAt });
+      const removedReceipts = Array.isArray(body.data?.reimburse) ? await removeOrphanReceipts(submitted.reimburse) : 0;
+      return json(response, 200, { ok: true, updatedAt: database.updatedAt, removedReceipts });
     }
     if (requestUrl.pathname === '/api/internet/state' && request.method === 'GET') {
       const database = await readDatabase();
