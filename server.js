@@ -16,6 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
+const buildVersion = '2026.12.01-r5';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -615,7 +616,7 @@ async function staticFile(requestUrl, response) {
 const server = http.createServer(async (request, response) => {
   const requestUrl = new URL(request.url, `http://${host}:${port}`);
   try {
-    if (requestUrl.pathname === '/api/health' && request.method === 'GET') return json(response, 200, { ok: true, service: 'ops-report-local-db' });
+    if (requestUrl.pathname === '/api/health' && request.method === 'GET') return json(response, 200, { ok: true, service: 'ops-report-local-db', build: buildVersion });
     if (requestUrl.pathname === '/api/reimbursements/receipt' && request.method === 'POST') return json(response, 200, { ok: true, ...(await saveReceipt(await requestBody(request))) });
     const receiptMatch = requestUrl.pathname.match(/^\/api\/reimbursements\/([A-Za-z0-9_-]+)\/receipt$/);
     if (receiptMatch && request.method === 'GET') {

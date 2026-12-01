@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261201-r5" />
   <link rel="stylesheet" href="image-resize.css" />
   <link rel="stylesheet" href="compact-monthly.css" />
   <link rel="stylesheet" href="monthly-template.css" />
@@ -17,20 +17,23 @@
   <link rel="stylesheet" href="monthly-view-stability.css" />
   <link rel="stylesheet" href="operational-import.css" />
   <link rel="stylesheet" href="data-controls.css" />
-  <link rel="stylesheet" href="print-workflows.css" />
+  <link rel="stylesheet" href="print-workflows.css?v=20261201-r5" />
   <link rel="stylesheet" href="erp-workspace.css" />
   <link rel="stylesheet" href="erp-final-fixes.css" />
   <link rel="stylesheet" href="login-experience.css?v=20261120-session-v46" />
   <link rel="stylesheet" href="responsive.css?v=20261124-layout-v3" />
   <link rel="stylesheet" href="internet-report.css?v=20261124-v2" />
   <link rel="stylesheet" href="record-actions.css?v=20261124-v2" />
-  <link rel="stylesheet" href="deployment-fixes.css?v=20261201-layout-v2" />
+  <link rel="stylesheet" href="deployment-fixes.css?v=20261201-r5" />
   <style>
     /* Pulihkan tampilan admin sebelum app.js yang besar selesai diproses.
        Ini menghilangkan kilatan halaman login saat tab/server dimuat ulang. */
     html.ops-session-restored #login{display:none!important}
     html.ops-session-restored #app{display:flex!important}
     html.ops-session-restored body{block-size:auto!important;overflow:auto!important}
+    /* Jangan tampilkan struktur halaman dasar saat JavaScript versi terbaru
+       masih dimuat. Ini mencegah kilatan UI lama setelah reload/deploy. */
+    html.ops-session-restored:not(.ops-ui-ready) #app{visibility:hidden!important}
   </style>
   <script>
     (function () {
@@ -94,7 +97,7 @@
   </div>
   <div id="modal" class="modal hidden"><div class="modal-card"><button class="close">×</button><p class="eyebrow">ENTRI BARU</p><h3 id="modalTitle">Buat laporan</h3><div id="formFields"></div><button class="primary wide" id="saveEntry">Simpan laporan</button></div></div>
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=20261126-qa-v83"></script>
+  <script src="app.js?v=20261201-r5"></script>
   <script src="responsive.js?v=20261123-compact-nav-v2"></script>
   <script src="ui-cleanup.js?v=20261123-server-actions-v1"></script>
   <script src="internet-report.js?v=20261126-qa-v7"></script>

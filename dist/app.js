@@ -2704,3 +2704,7 @@ function installReimbursementReceiptUpload(){
   document.querySelectorAll('.rb-letter-modal,#finalReimbursementModal').forEach(enhance);
 }
 queueMicrotask(installReimbursementReceiptUpload);
+
+// Seluruh peningkatan UI telah dipasang. Penanda ini dilepas pada frame
+// berikutnya agar halaman dasar lama tidak sempat terlihat setelah reload.
+requestAnimationFrame(()=>document.documentElement.classList.add('ops-ui-ready'));
