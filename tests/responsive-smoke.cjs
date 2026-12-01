@@ -41,6 +41,13 @@ async function ready(page) {
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   errors = errors.concat(await ready(phone));
+  const closedPhone = await phone.evaluate(() => {
+    const toggle = document.querySelector('.responsive-nav-toggle').getBoundingClientRect();
+    const title = document.querySelector('#pageTitle').getBoundingClientRect();
+    return { titleLeft: title.left, toggleRight: toggle.right, overflow: document.documentElement.scrollWidth > innerWidth };
+  });
+  assert(closedPhone.titleLeft >= closedPhone.toggleRight + 8, `phone title clears menu button: ${JSON.stringify(closedPhone)}`);
+  assert.equal(closedPhone.overflow, false, 'closed phone horizontal overflow');
   await phone.locator('.responsive-nav-toggle').click();
   await phone.waitForTimeout(150);
   const drawer = await phone.evaluate(() => {
@@ -57,6 +64,8 @@ async function ready(page) {
       toggleWidth: toggle.width,
       toggleHeight: toggle.height,
       mainLeft: main.left,
+      activeGroupColor: getComputedStyle(document.querySelector('.sidebar-folder.current .sidebar-folder-toggle')).color,
+      activeGroupBackground: getComputedStyle(document.querySelector('.sidebar-folder.current .sidebar-folder-toggle')).backgroundColor,
       overflow: document.documentElement.scrollWidth > innerWidth
     };
   });
@@ -66,6 +75,8 @@ async function ready(page) {
   assert.equal(drawer.toggleWidth, 42, 'phone menu button width');
   assert.equal(drawer.toggleHeight, 42, 'phone menu button height');
   assert.equal(drawer.mainLeft, 0, 'phone content uses full width');
+  assert.notEqual(drawer.activeGroupColor, 'rgb(69, 86, 117)', `active sidebar text contrast: ${JSON.stringify(drawer)}`);
+  assert.notEqual(drawer.activeGroupBackground, 'rgb(29, 49, 85)', `active sidebar background contrast: ${JSON.stringify(drawer)}`);
   assert.equal(drawer.overflow, false, 'phone horizontal overflow');
   if (errors.length) throw new Error(`Browser errors: ${errors.join(' | ')}`);
 
