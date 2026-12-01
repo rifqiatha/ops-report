@@ -16,7 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.01-r11';
+const buildVersion = '2026.12.01-r12';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);

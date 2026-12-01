@@ -97,6 +97,7 @@ async function ready(page) {
   assert.equal(monthlyActions.overflow, false, 'monthly actions horizontal overflow');
   await tablet.evaluate(() => show('attendance'));
   await tablet.waitForTimeout(120);
+  assert.equal(await tablet.locator('#attendancePrint').count(), 1, 'attendance print button must be available');
   const weekendStatus = await tablet.locator('#attendanceRows tr.attendance-public-holiday .status').first().textContent();
   assert.equal(weekendStatus.trim(), 'Libur', `weekend status should be Libur, got: ${weekendStatus}`);
 
