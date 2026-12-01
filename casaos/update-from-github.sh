@@ -35,23 +35,29 @@ log "Deploy ${CURRENT:0:12} -> ${TARGET:0:12}"
 
 # Build before replacing the running application. MySQL/phpMyAdmin are not touched.
 git reset --hard "$TARGET"
+EXPECTED_BUILD="$(sed -n "s/^const buildVersion = '\([^']*\)';/\1/p" server.js | head -n 1)"
+[[ -n "$EXPECTED_BUILD" ]] || fail 'Versi build tidak ditemukan di server.js.'
 if ! docker compose -p "$PROJECT" -f "$COMPOSE_FILE" build ops-report; then
   git reset --hard "$CURRENT"
   fail 'Build gagal; kode dikembalikan ke revision sebelumnya.'
 fi
 
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --no-deps ops-report
+# Recreate is intentional: a successful build is not enough if Docker keeps a
+# previous container alive.  MySQL and phpMyAdmin remain untouched by --no-deps.
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --no-deps --force-recreate ops-report
 
+LAST_HEALTH='belum ada respons'
 for attempt in {1..12}; do
-  if curl -fsS --max-time 5 http://127.0.0.1:4173/api/health >/dev/null; then
-    log "Deploy berhasil dan health check lulus: ${TARGET:0:12}"
+  if LAST_HEALTH="$(curl -fsS --max-time 5 http://127.0.0.1:4173/api/health 2>/dev/null)" \
+    && grep -Fq "\"build\":\"$EXPECTED_BUILD\"" <<<"$LAST_HEALTH"; then
+    log "Deploy berhasil: ${TARGET:0:12}, build ${EXPECTED_BUILD} aktif."
     exit 0
   fi
   sleep 5
 done
 
-log 'Health check gagal; mengembalikan aplikasi ke revision sebelumnya.'
+log "Health check build ${EXPECTED_BUILD} gagal (respons terakhir: ${LAST_HEALTH}); mengembalikan aplikasi ke revision sebelumnya."
 git reset --hard "$CURRENT"
 docker compose -p "$PROJECT" -f "$COMPOSE_FILE" build ops-report
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --no-deps ops-report
+docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --no-deps --force-recreate ops-report
 fail 'Deployment dibatalkan dan rollback telah dijalankan.'
