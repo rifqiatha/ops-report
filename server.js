@@ -16,7 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.02-r14';
+const buildVersion = '2026.12.02-r15';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -604,9 +604,16 @@ async function staticFile(requestUrl, response) {
   if (!filePath.startsWith(root)) return text(response, 403, 'Akses ditolak.');
   try {
     const content = await fs.readFile(filePath);
-    // Seluruh aset UI lokal harus dimuat ulang setelah pembaruan. Ini mencegah
-    // browser menjalankan app.js lama saat versi filter berubah.
-    response.writeHead(200, { 'content-type': mime[path.extname(filePath).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store, max-age=0, must-revalidate' });
+    // HTML selalu diperiksa ulang agar rilis baru segera terlihat. Aset dengan
+    // versi pada URL (mis. app.js?v=...) aman disimpan browser; ini mencegah
+    // unduhan ulang JavaScript besar pada setiap reload tanpa menampilkan UI lama.
+    const extension = path.extname(filePath).toLowerCase();
+    const isDocument = extension === '.html';
+    const versionedAsset = !isDocument && requestUrl.searchParams.has('v');
+    response.writeHead(200, {
+      'content-type': mime[extension] || 'application/octet-stream',
+      'cache-control': isDocument ? 'no-store, max-age=0, must-revalidate' : versionedAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate'
+    });
     response.end(content);
   } catch (error) {
     text(response, error.code === 'ENOENT' ? 404 : 500, error.code === 'ENOENT' ? 'Tidak ditemukan.' : 'Gagal membaca berkas.');
