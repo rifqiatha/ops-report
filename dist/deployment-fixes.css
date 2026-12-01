@@ -80,3 +80,15 @@ body #work .work-filter-summary{margin:8px 0 10px!important;color:#55708f!import
   body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-submenu .nav>i{flex-basis:22px!important;inline-size:22px!important;block-size:22px!important;background:transparent!important}
   body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .side-bottom{display:grid!important;inline-size:100%!important;gap:6px!important;margin-top:auto!important;padding-top:14px!important}
 }
+
+/* Release r7: make the drawer header self-contained.  The original runtime
+   sidebar styles hide the wordmark in compact mode; restoring it here also
+   makes the menu's open state visibly distinct from the older UI. */
+@media (max-width:760px){
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar{padding-top:20px!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .responsive-nav-toggle{inset:20px 14px auto auto!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar .logo{min-block-size:54px!important;margin-bottom:12px!important;padding:0 54px 12px 2px!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar .logo>span:last-child{display:block!important;white-space:nowrap!important;font-size:19px!important;line-height:1.15!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar nav{gap:5px!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-menu-label{margin-top:4px!important;margin-bottom:7px!important}
+}

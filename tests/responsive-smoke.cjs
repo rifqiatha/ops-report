@@ -52,6 +52,7 @@ async function ready(page) {
     return {
       sidebarWidth: sidebar.width,
       logoTop: logo.top,
+    wordmark: document.querySelector('.sidebar .logo > span:last-child').getBoundingClientRect().width,
       navGap: nav.top - logo.bottom,
       toggleWidth: toggle.width,
       toggleHeight: toggle.height,
@@ -61,6 +62,7 @@ async function ready(page) {
   });
   assert(drawer.sidebarWidth >= 240 && drawer.sidebarWidth <= 344, `phone drawer width: ${JSON.stringify(drawer)}`);
   assert(drawer.logoTop <= 20 && drawer.navGap <= 22, `phone drawer spacing: ${JSON.stringify(drawer)}`);
+  assert(drawer.wordmark > 60, `phone drawer wordmark is visible: ${JSON.stringify(drawer)}`);
   assert.equal(drawer.toggleWidth, 42, 'phone menu button width');
   assert.equal(drawer.toggleHeight, 42, 'phone menu button height');
   assert.equal(drawer.mainLeft, 0, 'phone content uses full width');
