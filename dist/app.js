@@ -2710,6 +2710,27 @@ function installReimbursementReceiptUpload(){
 }
 queueMicrotask(installReimbursementReceiptUpload);
 
+/* Format cetak absensi mengikuti lembar DAILY ATTENDANCE operasional:
+   empat kolom tetap, satu baris per tanggal, dan tanpa kolom status yang
+   membuat hasil cetak melebar atau sulit dibaca. */
+function installReferenceAttendancePrint(){
+  const parseDate=value=>{const raw=String(value||'').trim(),numeric=raw.match(/^(\d{1,2})\/(\d{1,2})\/(20\d{2})$/),words=raw.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)[a-z]*\s+(20\d{2})$/i),months={jan:0,feb:1,mar:2,apr:3,mei:4,jun:5,jul:6,agu:7,sep:8,okt:9,nov:10,des:11};if(numeric)return new Date(+numeric[3],+numeric[2]-1,+numeric[1]);if(words)return new Date(+words[3],months[words[2].toLowerCase().slice(0,3)],+words[1]);return new Date(raw);};
+  const time=value=>{const match=String(value||'').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);return match?`${match[1].padStart(2,'0')}:${match[2]}:${match[3]||'00'}`:'';};
+  const markerMap=()=>{try{return JSON.parse(localStorage.getItem('ops-attendance-day-markers')||'{}')}catch{return{}}};
+  const print=()=>{
+    const section=$('#attendance'),month=Number(section?.querySelector('[data-period-month="attendance"]')?.value??new Date().getMonth()),year=Number(section?.querySelector('[data-period-year="attendance"]')?.value??new Date().getFullYear()),search=section?.querySelector('[data-list-search="attendance"]')?.value.trim().toLowerCase()||'',records=data.attendance.map(row=>({row,date:parseDate(row[1])})).filter(item=>!Number.isNaN(item.date)&&item.date.getFullYear()===year&&item.date.getMonth()===month),employee=records.find(item=>item.row[0]?.toLowerCase().includes(search))?.row[0]||records.find(item=>item.row[0])?.row[0]||'',firstName=String(employee||'').trim().split(/\s+/)[0]||'-',byDay=new Map(records.filter(item=>item.row[0]===employee).map(item=>[item.date.getDate(),item.row])),markers=markerMap(),lastDay=new Date(year,month+1,0).getDate();
+    const rows=Array.from({length:lastDay},(_,offset)=>{const day=offset+1,date=new Date(year,month,day),key=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`,record=byDay.get(day),marker=markers[key]||window.opsIndonesianHolidays?.[key],leave=marker?.kind==='leave'||/^(izin|cuti)\b/i.test(String(record?.[2]||''))||/^(izin|cuti)\b/i.test(String(record?.[3]||''))||/^(izin|cuti)\b/i.test(String(record?.[4]||'')),holiday=marker?.kind==='holiday'||[0,6].includes(date.getDay()),klass=leave?'leave':holiday?'holiday':'',dateText=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      if(leave){const reason=String(marker?.reason||marker?.inText||record?.[2]||'IZIN').toUpperCase();return `<tr class="${klass}"><td>${esc(firstName)}</td><td>${dateText}</td><td colspan="2" class="leave-reason">${esc(reason)}</td></tr>`;}
+      return `<tr class="${klass}"><td>${esc(firstName)}</td><td>${dateText}</td><td>${esc(time(record?.[2]))}</td><td>${esc(time(record?.[3]))}</td></tr>`;
+    }).join('');
+    const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Daily Attendance</title><style>@page{size:A4 portrait;margin:12mm 13mm}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif}body{font-size:10.3pt}h1{margin:0 0 1.8mm;text-align:center;font-size:12pt;letter-spacing:.2px}table{width:100%;border-collapse:collapse;table-layout:fixed}col{width:25%}th,td{border:1px solid #000;padding:1mm 1.2mm;height:7mm;text-align:center;vertical-align:middle;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}th{font-weight:400;background:#fff}.holiday td{background:#ff1717!important}.leave td{background:#fff900!important;font-weight:700}.leave-reason{font-weight:700;letter-spacing:.1px;white-space:normal!important;overflow-wrap:anywhere}@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}</style></head><body><h1>DAILY ATTENDANCE</h1><table><colgroup><col><col><col><col></colgroup><thead><tr><th>First Name</th><th>Record Date</th><th>Earliest Time</th><th>Latest Time</th></tr></thead><tbody>${rows}</tbody></table><script>addEventListener('load',()=>{const usable=1045,height=document.body.getBoundingClientRect().height;if(height>usable)document.body.style.zoom=String(Math.max(.82,usable/height));})<\/script></body></html>`);
+    win.document.close();win.onafterprint=()=>setTimeout(()=>win.close(),120);setTimeout(()=>win.print(),280);
+  };
+  const top=$('#printAll');if(top)top.onclick=()=>{const active=$('.report-page.active-page')?.id;if(active==='attendance')return print();if(active==='server')return $('#serverActionPanel [data-server-command="print"]')?.click();return printDoc(active);};
+}
+queueMicrotask(installReferenceAttendancePrint);
+
 // Seluruh peningkatan UI telah dipasang. Penanda ini dilepas pada frame
 // berikutnya agar halaman dasar lama tidak sempat terlihat setelah reload.
 requestAnimationFrame(()=>document.documentElement.classList.add('ops-ui-ready'));

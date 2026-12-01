@@ -100,6 +100,22 @@ async function ready(page) {
   assert.equal(await tablet.locator('#attendancePrint').count(), 1, 'attendance print button must be available');
   const weekendStatus = await tablet.locator('#attendanceRows tr.attendance-public-holiday .status').first().textContent();
   assert.equal(weekendStatus.trim(), 'Libur', `weekend status should be Libur, got: ${weekendStatus}`);
+  const popupPromise = tablet.waitForEvent('popup');
+  await tablet.locator('#attendancePrint').click();
+  const printWindow = await popupPromise;
+  await printWindow.waitForTimeout(150);
+  const printLayout = await printWindow.evaluate(() => ({
+    title: document.querySelector('h1')?.textContent.trim(),
+    headers: [...document.querySelectorAll('th')].map(node => node.textContent.trim()),
+    columns: document.querySelectorAll('colgroup col').length,
+    rows: document.querySelectorAll('tbody tr').length,
+    hasHoliday: Boolean(document.querySelector('tbody tr.holiday'))
+  }));
+  assert.deepEqual(printLayout.headers, ['First Name', 'Record Date', 'Earliest Time', 'Latest Time'], `attendance print headers: ${JSON.stringify(printLayout)}`);
+  assert.equal(printLayout.title, 'DAILY ATTENDANCE', `attendance print title: ${JSON.stringify(printLayout)}`);
+  assert.equal(printLayout.columns, 4, `attendance print column count: ${JSON.stringify(printLayout)}`);
+  assert(printLayout.rows >= 28 && printLayout.rows <= 31 && printLayout.hasHoliday, `attendance print rows: ${JSON.stringify(printLayout)}`);
+  await printWindow.close();
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   errors = errors.concat(await ready(phone));
