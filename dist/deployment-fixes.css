@@ -1,0 +1,34 @@
+/* Loaded last: these placement rules must win over feature styles that are
+   inserted by older modules at runtime. */
+body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons{
+  display:flex!important;
+  grid-column:1/-1!important;
+  justify-content:flex-start!important;
+  inline-size:auto!important;
+  gap:9px!important;
+}
+body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons button{
+  flex:0 0 auto!important;
+  inline-size:auto!important;
+  min-inline-size:178px!important;
+}
+
+/* Keep report filters dense on desktop, including the colour controls and
+   the local print action. */
+body #work .filter{
+  display:grid!important;
+  grid-template-columns:minmax(250px,1fr) minmax(145px,.48fr) minmax(145px,.48fr) max-content max-content max-content!important;
+  align-items:end!important;
+}
+body #work .filter .work-filter-result{align-self:center!important;white-space:nowrap!important}
+body #work .filter #workPrintFiltered{min-height:40px!important;white-space:nowrap!important}
+
+@media(max-width:1180px){
+  body #work .filter{grid-template-columns:minmax(220px,1fr) minmax(145px,.55fr) minmax(145px,.55fr) max-content max-content!important}
+  body #work .filter .work-filter-result{grid-column:1/-1!important}
+}
+@media(max-width:680px){
+  body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons{display:grid!important;grid-template-columns:1fr 1fr!important;inline-size:100%!important}
+  body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons button{inline-size:100%!important;min-inline-size:0!important}
+  body #work .filter{grid-template-columns:1fr!important}
+}
