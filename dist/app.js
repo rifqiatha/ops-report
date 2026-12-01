@@ -881,7 +881,18 @@ function openStableMonthlyTemperaturePrint(){
   const sheet=$('#monthlyTemperature'),copy=sheet?.cloneNode(true);
   if(!copy)return;
   copy.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'));
-  copy.querySelectorAll('.temperature-day-reason').forEach(cell=>{const text=compactCalendarLabel(cell.textContent.trim());cell.innerHTML=text?`<strong>${esc(text)}</strong>`:'';});
+  const genericHolidayLabel=value=>/^(?:tanggal merah\s*\/\s*libur|libur\s*\/\s*tanggal merah|hari libur nasional)$/i.test(String(value||'').trim());
+  const restoreBlankHolidayCells=row=>{
+    const prefix=[0,1,2].map(index=>row.cells[index]?.outerHTML||'').join('');
+    row.innerHTML=`${prefix}<td></td><td></td><td></td><td></td><td></td><td></td>`;
+  };
+  // Cache UI lama pernah menyimpan teks "TANGGAL MERAH / LIBUR" sebagai
+  // alasan. Pada cetak, itu harus kembali menjadi baris merah kosong.
+  copy.querySelectorAll('.temperature-day-reason').forEach(cell=>{
+    const text=compactCalendarLabel(cell.textContent.trim()),row=cell.closest('tr');
+    if(genericHolidayLabel(text)){restoreBlankHolidayCells(row);return;}
+    cell.innerHTML=text?`<strong>${esc(text)}</strong>`:'';
+  });
   const year=Number($('#monthlyYear')?.value||2026),month=Number($('#monthlyMonth')?.value||10);
   const room=$('#monthlyRoom')?.value||'Lantai 5';
   const details=(()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-day-details')||'{}')}catch{return{}}})();
@@ -890,9 +901,9 @@ function openStableMonthlyTemperaturePrint(){
     const date=new Date(year,month,Number(row.dataset.day));
     if([0,6].includes(date.getDay())&&!row.classList.contains('leave-row'))row.classList.add('weekend');
     // Izin mengikuti formulir contoh: digabung dari Jam sampai Kelembaban.
-    if(detail?.note&&row.cells?.[5]&&!row.querySelector('.temperature-day-reason')){
+    const note=compactCalendarLabel(detail?.note||'');
+    if(note&&!genericHolidayLabel(note)&&row.cells?.[5]&&!row.querySelector('.temperature-day-reason')){
       row.cells[3].colSpan=3;
-      const note=compactCalendarLabel(detail.note);
       row.cells[3].textContent=note;
       row.cells[3].title=note;
       row.cells[4].remove();
