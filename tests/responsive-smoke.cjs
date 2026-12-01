@@ -38,6 +38,32 @@ async function ready(page) {
   }));
   assert(rail.railWidth >= 70 && rail.railWidth <= 76 && rail.toggle === 42, `tablet rail: ${JSON.stringify(rail)}`);
   assert.equal(rail.overflow, false, 'tablet horizontal overflow');
+  await tablet.setViewportSize({ width: 818, height: 689 });
+  await tablet.locator('.responsive-nav-toggle').click();
+  await tablet.waitForTimeout(150);
+  const tabletDrawer = await tablet.evaluate(() => {
+    const sidebar = document.querySelector('.sidebar').getBoundingClientRect();
+    const logo = document.querySelector('.sidebar .logo').getBoundingClientRect();
+    const nav = document.querySelector('.sidebar nav').getBoundingClientRect();
+    const toggle = document.querySelector('.responsive-nav-toggle').getBoundingClientRect();
+    const active = document.querySelector('.sidebar-folder.current .sidebar-folder-toggle');
+    return {
+      sidebarWidth: sidebar.width,
+      logoTop: logo.top,
+      navGap: nav.top - logo.bottom,
+      wordmark: document.querySelector('.sidebar .logo > span:last-child').getBoundingClientRect().width,
+      toggleLeft: toggle.left,
+      toggleRight: toggle.right,
+      activeColor: getComputedStyle(active).color,
+      activeBackground: getComputedStyle(active).backgroundColor,
+      overflow: document.documentElement.scrollWidth > innerWidth
+    };
+  });
+  assert(tabletDrawer.sidebarWidth >= 270 && tabletDrawer.sidebarWidth <= 330, `tablet drawer width: ${JSON.stringify(tabletDrawer)}`);
+  assert(tabletDrawer.logoTop <= 22 && tabletDrawer.navGap <= 22 && tabletDrawer.wordmark > 60, `tablet drawer header: ${JSON.stringify(tabletDrawer)}`);
+  assert(tabletDrawer.toggleRight <= tabletDrawer.sidebarWidth - 10 && tabletDrawer.toggleLeft >= 200, `tablet close placement: ${JSON.stringify(tabletDrawer)}`);
+  assert.notEqual(tabletDrawer.activeBackground, 'rgb(29, 49, 85)', `tablet active contrast: ${JSON.stringify(tabletDrawer)}`);
+  assert.equal(tabletDrawer.overflow, false, 'tablet drawer horizontal overflow');
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
   errors = errors.concat(await ready(phone));

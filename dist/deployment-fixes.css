@@ -127,3 +127,63 @@ body #work .work-filter-summary{margin:8px 0 10px!important;color:#55708f!import
   body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .side-bottom #logout{color:#b83247!important}
   body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .side-bottom #logout>i{background:#fff0f2!important;color:#c43a50!important}
 }
+
+/* Tablet drawer uses the same compact header as phone.  The closed state is
+   still an icon rail; only the expanded state becomes a readable menu. */
+@media (min-width:761px) and (max-width:1100px){
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar{
+    inline-size:min(320px,calc(100vw - 92px))!important;
+    padding:20px 14px 16px!important;
+    overflow-y:auto!important;
+    overscroll-behavior:contain!important;
+    background:#fff!important;
+    color:#253b5a!important;
+    box-shadow:10px 0 30px rgba(13,27,51,.22)!important;
+  }
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .responsive-nav-toggle{
+    position:absolute!important;
+    inset:20px 14px auto auto!important;
+    display:grid!important;
+    place-items:center!important;
+    inline-size:42px!important;
+    block-size:42px!important;
+    margin:0!important;
+    padding:0!important;
+    border-color:#233d69!important;
+    border-radius:12px!important;
+    background:#233d69!important;
+    color:#fff!important;
+    box-shadow:none!important;
+    line-height:1!important;
+  }
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar .logo{
+    display:flex!important;
+    align-items:center!important;
+    inline-size:100%!important;
+    min-block-size:54px!important;
+    margin:0 0 12px!important;
+    padding:0 54px 12px 2px!important;
+    border-bottom:1px solid #e1e8f2!important;
+    color:#244e9d!important;
+  }
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar .logo>span:last-child{display:block!important;white-space:nowrap!important;font-size:19px!important;line-height:1.15!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .logo-icon{display:grid!important;place-items:center!important;inline-size:38px!important;block-size:38px!important;line-height:1!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar nav{display:grid!important;inline-size:100%!important;gap:5px!important;padding:0!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-menu-label{display:block!important;margin:4px 10px 7px!important;padding:0!important;color:#8496af!important;font-size:10px!important;letter-spacing:.1em!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-toggle,
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar .nav{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important;min-block-size:44px!important;padding:8px 10px!important;border-radius:10px!important;color:#2f4667!important;font-size:13px!important;font-weight:750!important;line-height:1.2!important;text-align:left!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-toggle>i,
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar .nav>i{display:grid!important;place-items:center!important;flex:0 0 28px!important;inline-size:28px!important;block-size:28px!important;margin:0!important;border-radius:8px!important;line-height:1!important;text-align:center!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar .nav>i,
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-toggle>i{background:#f0f4fb!important;color:#2758b8!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-submenu{display:grid!important;gap:3px!important;margin:2px 0 5px 23px!important;padding:4px 0 4px 10px!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-submenu .nav{min-block-size:38px!important;padding:7px 8px!important;color:#536b8e!important;font-size:12px!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-submenu .nav>i{flex-basis:22px!important;inline-size:22px!important;block-size:22px!important;background:transparent!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder.current .sidebar-folder-toggle{background:linear-gradient(135deg,#eaf2ff,#f5f8ff)!important;color:#16478f!important;box-shadow:inset 0 0 0 1px #ccdcf8!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder.current .sidebar-folder-toggle>i{background:#2758b8!important;color:#fff!important;box-shadow:0 4px 10px rgba(39,88,184,.2)!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder.current .sidebar-folder-toggle>b{color:#2758b8!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .sidebar-folder-submenu .nav.active{background:#edf4ff!important;color:#1953ad!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .side-bottom{display:grid!important;inline-size:100%!important;gap:6px!important;margin-top:auto!important;padding-top:14px!important;border-top:1px solid #dfe7f1!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .side-bottom #logout{color:#b83247!important}
+  body.ops-compact-sidebar.ops-sidebar-open #app.erp-shell .side-bottom #logout>i{background:#fff0f2!important;color:#c43a50!important}
+}
