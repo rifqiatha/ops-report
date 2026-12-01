@@ -2731,6 +2731,44 @@ function installReferenceAttendancePrint(){
 }
 queueMicrotask(installReferenceAttendancePrint);
 
+/* Import Daily Attendance accepts the legacy XLS exports from the attendance
+   machine.  These exports may have a title row before the header and may put
+   a leave reason in the time column, so a generic fixed-row parser loses data. */
+function installDailyAttendanceImporter(){
+  const input=$('#attendance .import input');if(!input)return;
+  input.accept='.xls,.xlsx,.csv';input.multiple=true;
+  const months={jan:0,feb:1,mar:2,apr:3,mei:4,jun:5,jul:6,agu:7,sep:8,okt:9,nov:10,des:11};
+  const compact=value=>String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const isoDate=value=>{
+    if(value instanceof Date&&!Number.isNaN(value.getTime()))return value.toISOString().slice(0,10);
+    const raw=String(value??'').trim(),iso=raw.match(/^(20\d{2})[-\/]([01]?\d)[-\/]([0-3]?\d)$/),local=raw.match(/^([0-3]?\d)[\/-]([01]?\d)[\/-](20\d{2})$/),words=raw.match(/^([0-3]?\d)\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)[a-z]*\s+(20\d{2})$/i);
+    if(iso)return `${iso[1]}-${iso[2].padStart(2,'0')}-${iso[3].padStart(2,'0')}`;
+    if(local)return `${local[3]}-${local[2].padStart(2,'0')}-${local[1].padStart(2,'0')}`;
+    if(words)return `${words[3]}-${String(months[words[2].toLowerCase().slice(0,3)]+1).padStart(2,'0')}-${words[1].padStart(2,'0')}`;
+    const parsed=new Date(raw);return Number.isNaN(parsed.getTime())?'':`${parsed.getFullYear()}-${String(parsed.getMonth()+1).padStart(2,'0')}-${String(parsed.getDate()).padStart(2,'0')}`;
+  };
+  const displayDate=value=>{const date=isoDate(value);return date?human(date):'';};
+  const time=value=>{const match=String(value??'').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return match?`${match[1].padStart(2,'0')}:${match[2]}:${match[3]||'00'}`:'';};
+  const ensureXlsx=()=>window.XLSX?Promise.resolve(window.XLSX):new Promise((resolve,reject)=>{const old=document.querySelector('script[data-ops-xlsx-loader]');if(old){old.addEventListener('load',()=>window.XLSX?resolve(window.XLSX):reject(new Error('Pustaka Excel tidak tersedia.')), {once:true});old.addEventListener('error',()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.')),{once:true});return;}const script=document.createElement('script');script.dataset.opsXlsxLoader='1';script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';script.onload=()=>window.XLSX?resolve(window.XLSX):reject(new Error('Pustaka Excel tidak tersedia.'));script.onerror=()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.'));document.head.append(script);});
+  const parseFile=async(file,XLSX)=>{
+    const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true,raw:false});const output=[];
+    book.SheetNames.forEach(sheetName=>{
+      const rows=XLSX.utils.sheet_to_json(book.Sheets[sheetName],{header:1,defval:'',raw:false});
+      const headerIndex=rows.findIndex(row=>row.some(cell=>['recorddate','tanggal','date'].includes(compact(cell)))&&row.some(cell=>['firstname','nama','name'].includes(compact(cell))));
+      if(headerIndex<0)return;
+      const header=rows[headerIndex].map(compact),indexOf=(...keys)=>header.findIndex(cell=>keys.includes(cell));const nameIndex=indexOf('firstname','nama','name'),dateIndex=indexOf('recorddate','tanggal','date'),inIndex=indexOf('earliesttime','jammulai','jammasuk','masuk','timein'),outIndex=indexOf('latesttime','jampulang','pulang','timeout');
+      if(nameIndex<0||dateIndex<0)return;
+      rows.slice(headerIndex+1).forEach(row=>{const name=String(row[nameIndex]??'').trim(),date=isoDate(row[dateIndex]);if(!name||!date)return;const rawIn=String(row[inIndex]??'').trim(),rawOut=String(row[outIndex]??'').trim(),leave=/\b(izin|cuti|sakit|dinas)\b/i.test(`${rawIn} ${rawOut}`),reason=leave?(rawIn||rawOut).replace(/\s+/g,' ').trim():'';const inTime=time(rawIn),outTime=time(rawOut),status=leave?'Izin':inTime||outTime?(inTime.slice(0,5)>'08:15'?'Terlambat':'Hadir'):'Tidak hadir';output.push({record:[name,displayDate(date),leave?reason:inTime,leave?reason:outTime,status],date,leave,reason});});
+    });
+    if(!output.length)throw new Error(`${file.name}: header Daily Attendance atau baris data tidak ditemukan.`);return output;
+  };
+  input.onchange=async event=>{const files=[...event.target.files];if(!files.length)return;try{const XLSX=await ensureXlsx(),sets=await Promise.all(files.map(file=>parseFile(file,XLSX))),imported=sets.flat(),key=row=>`${String(row[0]||'').trim().toLowerCase()}|${isoDate(row[1])}`,incoming=new Map(imported.map(item=>[key(item.record),item.record])),kept=data.attendance.filter(row=>!incoming.has(key(row))),markers=(()=>{try{return JSON.parse(localStorage.getItem('ops-attendance-day-markers')||'{}')}catch{return{}}})();
+      imported.filter(item=>item.leave).forEach(item=>{const name=item.record[0],date=item.date;markers[date]={kind:'leave',reason:item.reason||'Izin',inText:item.reason||'IZIN',outText:item.reason||'IZIN',source:'daily-attendance-import',employee:name};});
+      localStorage.setItem('ops-attendance-day-markers',JSON.stringify(markers));data.attendance=[...kept,...incoming.values()].sort((a,b)=>isoDate(b[1]).localeCompare(isoDate(a[1]))||String(a[0]).localeCompare(String(b[0])));persist();render();toast(`${incoming.size} baris Daily Attendance dari ${files.length} file berhasil diimpor.`);
+    }catch(error){toast(`Gagal impor Absensi: ${error.message||'format file tidak didukung.'}`);}finally{event.target.value='';}};
+}
+queueMicrotask(installDailyAttendanceImporter);
+
 // Seluruh peningkatan UI telah dipasang. Penanda ini dilepas pada frame
 // berikutnya agar halaman dasar lama tidak sempat terlihat setelah reload.
 requestAnimationFrame(()=>document.documentElement.classList.add('ops-ui-ready'));
