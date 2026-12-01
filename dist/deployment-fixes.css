@@ -17,15 +17,14 @@ body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons button{
    the local print action. */
 body #work .filter{
   display:grid!important;
-  grid-template-columns:minmax(250px,1fr) minmax(145px,.48fr) minmax(145px,.48fr) max-content max-content max-content!important;
+  grid-template-columns:minmax(250px,1fr) minmax(145px,.48fr) minmax(145px,.48fr) max-content max-content!important;
   align-items:end!important;
 }
-body #work .filter .work-filter-result{align-self:center!important;white-space:nowrap!important}
 body #work .filter #workPrintFiltered{min-height:40px!important;white-space:nowrap!important}
+body #work .work-filter-summary{margin:8px 0 10px!important;color:#55708f!important;font-size:12px!important;font-weight:700!important}
 
 @media(max-width:1180px){
-  body #work .filter{grid-template-columns:minmax(220px,1fr) minmax(145px,.55fr) minmax(145px,.55fr) max-content max-content!important}
-  body #work .filter .work-filter-result{grid-column:1/-1!important}
+  body #work .filter{grid-template-columns:minmax(220px,1fr) minmax(145px,.55fr) minmax(145px,.55fr) max-content!important}
 }
 @media(max-width:680px){
   body #googleSheetsTemperatureSyncDual .temperature-sheet-buttons{display:grid!important;grid-template-columns:1fr 1fr!important;inline-size:100%!important}

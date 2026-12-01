@@ -2312,7 +2312,7 @@ function installMonthlyParafAndWorkReport(){
   const defaultWorkEndpoint='https://script.google.com/macros/s/AKfycbwIzjFsHRBY832OgFQ3tgcQRpeD8gHNTqUkCvwR5ahuT5VGCHf3jwNTV6nfOD4to6t1/exec';
   const isWorkWebApp=value=>/^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec\/?$/i.test(String(value||'').trim());
   if(title&&!$('#workSheetSync'))title.insertAdjacentHTML('afterend',`<details id="workSheetSync" class="work-sheet-sync"><summary><span class="spreadsheet-logo" title="Spreadsheet" aria-label="Spreadsheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h10l4 4v16H5z"/><path d="M15 2v5h5M8 11h8M8 15h8M8 19h8M12 9v10"/></svg></span><b>Sinkronisasi Laporan Pekerjaan</b><small id="workSheetStatus">Memeriksa koneksi…</small></summary><div class="work-sheet-sync-body"><label>URL Web App<input id="workSheetEndpoint" type="url" value="${defaultWorkEndpoint}"></label><label>Token rahasia<input id="workSheetToken" type="password" autocomplete="off" placeholder="Masukkan token Apps Script"></label><div class="work-sheet-buttons"><button type="button" class="outline" id="workSheetSave">Simpan koneksi</button><button type="button" class="outline" id="workSheetPull">Tarik dari spreadsheet</button><button type="button" class="primary" id="workSheetPush">Kirim ke spreadsheet</button></div></div></details>`);
-  if(filter)filter.innerHTML=`<label>Cari<input id="workFilterSearch" placeholder="Judul, detail, atau solusi" oninput="window.__opsApplyWorkFilter?.()"></label><label>Kategori<select id="workFilterCategory" onchange="window.__opsApplyWorkFilter?.()"><option value="">Semua kategori</option><option>Server</option><option>Network</option><option>Access Control</option><option>IP-PBX</option><option>CCTV</option><option>Lain-lain</option></select></label><label>Periode<select id="workFilterPeriod" onchange="window.__opsApplyWorkFilter?.()"><option value="">Semua periode</option></select></label><span id="workFilterResult" class="work-filter-result" aria-live="polite">Menampilkan data…</span><button type="button" class="outline" id="workPrintFiltered">Cetak sesuai filter</button>`;
+  if(filter){filter.innerHTML=`<label>Cari<input id="workFilterSearch" placeholder="Judul, detail, atau solusi" oninput="window.__opsApplyWorkFilter?.()"></label><label>Kategori<select id="workFilterCategory" onchange="window.__opsApplyWorkFilter?.()"><option value="">Semua kategori</option><option>Server</option><option>Network</option><option>Access Control</option><option>IP-PBX</option><option>CCTV</option><option>Lain-lain</option></select></label><label>Periode<select id="workFilterPeriod" onchange="window.__opsApplyWorkFilter?.()"><option value="">Semua periode</option></select></label><button type="button" class="outline" id="workPrintFiltered">Cetak sesuai filter</button>`;filter.insertAdjacentElement('afterend',Object.assign(document.createElement('p'),{id:'workFilterResult',className:'work-filter-result work-filter-summary','aria-live':'polite',textContent:'Menampilkan data…'}));}
   const call=async(path,options={})=>{const response=await fetch(path,{headers:{'content-type':'application/json',...(options.headers||{})},...options}),payload=await response.json().catch(()=>({ok:false,error:'Respons server tidak valid.'}));if(!response.ok||!payload.ok)throw new Error(payload.error||'Koneksi database gagal.');return payload;};
   const status=text=>{const node=$('#workSheetStatus');if(node)node.textContent=text;};
   const workTokenSessionKey='ops-work-sheet-token-session';
@@ -2503,7 +2503,7 @@ function installFilteredWorkPagination(){
   // Lepas observer paginator generik yang menempel pada tbody lama agar tidak
   // bisa menimpa tabel hasil filter.
   const body=oldBody.cloneNode(false);oldBody.replaceWith(body);
-  let page=1,scheduled=false;
+  let page=1,scheduled=false,searchTimer=0;
   const pageSize=50;
   const parseDate=value=>{
     const text=String(value||'').trim(),numeric=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -2542,7 +2542,7 @@ function installFilteredWorkPagination(){
   // membuat DOM untuk seluruh daftar laporan.
   window.__opsApplyWorkFilter=()=>{page=1;render();};
   window.__opsRenderFilteredWorkPage=()=>render();
-  document.addEventListener('input',event=>{if(event.target?.id==='workFilterSearch'){page=1;event.stopImmediatePropagation();schedule();}},true);
+  document.addEventListener('input',event=>{if(event.target?.id==='workFilterSearch'){page=1;event.stopImmediatePropagation();clearTimeout(searchTimer);searchTimer=setTimeout(schedule,140);}},true);
   document.addEventListener('change',event=>{if(['workFilterCategory','workFilterPeriod'].includes(event.target?.id)){page=1;event.stopImmediatePropagation();schedule();}},true);
   document.addEventListener('click',event=>{const button=event.target.closest('[data-work-filter-page]');if(!button||button.disabled)return;event.preventDefault();event.stopImmediatePropagation();event.stopPropagation();page=Number(button.dataset.workFilterPage)||1;render();},true);
   new MutationObserver(schedule).observe(body,{childList:true});
@@ -2646,7 +2646,7 @@ queueMicrotask(installBrowserSheetPullFallback);
    loaded only after the user asks to read a receipt. */
 function installReimbursementReceiptUpload(){
   const maxInputBytes=12*1024*1024;
-  const receiptCode=modal=>String(modal.querySelector('#rblNumber')?.value||modal.dataset.receiptCode||'').trim();
+  const receiptCode=modal=>String(modal.querySelector('#rblNumber')?.value||modal.dataset.receiptCode||modal.querySelector('h3')?.textContent.match(/RB-\d{4}-\d+/)?.[0]||'').trim();
   const generatedCode=()=>`RB-${new Date().getFullYear()}-${String((data.reimburse||[]).length+1).padStart(3,'0')}`;
   const setStatus=(modal,message)=>{const node=modal.querySelector('.receipt-upload-status');if(node)node.textContent=message;};
   const fileToData=blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Foto tidak dapat dibaca.'));reader.onload=()=>resolve(String(reader.result));reader.readAsDataURL(blob);});
@@ -2684,23 +2684,23 @@ function installReimbursementReceiptUpload(){
       worker=await createWorker('eng');setStatus(modal,'Membaca teks pada struk…');
       const result=await worker.recognize(blob);const text=result?.data?.text||'',amount=numberFromText(text);
       const date=text.match(/\b(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})\b/)?.[1];
-      const amountInput=modal.querySelector('[data-rbl-amount]');if(amount&&amountInput)amountInput.value=String(amount);
+      const amountInput=modal.querySelector('[data-rb-amount],[data-rbl-amount]');if(amount&&amountInput)amountInput.value=String(amount);
       if(date)setStatus(modal,`Teks terbaca. Total ${amount?`Rp${amount.toLocaleString('id-ID')}`:'tidak terdeteksi'}${date?`, tanggal ${date}`:''}. Periksa sebelum simpan.`);
       else setStatus(modal,`Teks terbaca. Total ${amount?`Rp${amount.toLocaleString('id-ID')}`:'belum terdeteksi'} — periksa dan isi manual bila perlu.`);
     }finally{await worker?.terminate?.();panel?.classList.remove('working');}
   };
   const enhance=modal=>{
-    if(!modal?.matches('.rb-letter-modal')||modal.dataset.receiptReady)return;
+    if(!modal||(!modal.matches('.rb-letter-modal')&&modal.id!=='finalReimbursementModal')||modal.dataset.receiptReady)return;
     modal.dataset.receiptReady='1';modal.dataset.receiptCode=receiptCode(modal)||generatedCode();
-    const items=modal.querySelector('.rb-letter-items');if(!items)return;
+    const items=modal.querySelector('.rb-letter-items,.reimbursement-items');if(!items)return;
     items.insertAdjacentHTML('beforebegin',`<section class="receipt-upload"><div class="receipt-upload-head"><div><h4>Foto struk</h4><p>Ambil foto dari kamera HP atau pilih file dari desktop. Foto dikompresi sebelum diunggah agar penyimpanan dan sinkronisasi tetap ringan.</p></div></div><div class="receipt-upload-actions"><label class="outline">Unggah foto<input id="rblReceiptFile" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label><button type="button" class="outline" id="rblReadReceipt">Baca otomatis</button></div><small class="receipt-upload-status">Belum ada foto struk.</small><img class="receipt-preview" alt="Pratinjau foto struk"></section>`);
     const input=modal.querySelector('#rblReceiptFile'),preview=modal.querySelector('.receipt-preview');
     const existing=receiptCode(modal);if(/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(existing)){preview.src=`/api/reimbursements/${encodeURIComponent(existing)}/receipt`;preview.onload=()=>{preview.classList.add('visible');setStatus(modal,'Foto struk tersimpan di database lokal.');};}
     input.onchange=async()=>{try{modal._receiptBlob=await compactImage(input.files?.[0]);preview.src=URL.createObjectURL(modal._receiptBlob);preview.classList.add('visible');setStatus(modal,'Foto siap. Klik Baca otomatis untuk mengisi total, lalu Simpan.');}catch(error){input.value='';setStatus(modal,error.message);toast(error.message);}};
     modal.querySelector('#rblReadReceipt').onclick=()=>readReceipt(modal).catch(error=>{setStatus(modal,`Tidak dapat membaca otomatis: ${error.message}`);toast('Pembacaan struk gagal; data tetap dapat diisi manual.');});
-    ['#rblSave','#rblPrint'].forEach(selector=>{const button=modal.querySelector(selector),original=button?.onclick;if(!button||!original)return;button.onclick=async()=>{try{await upload(modal);}catch(error){setStatus(modal,error.message);toast(error.message);return;}return original();};});
+    ['#rblSave','#rblPrint','#rbSave','#rbPrint'].forEach(selector=>{const button=modal.querySelector(selector),original=button?.onclick;if(!button||!original)return;button.onclick=async()=>{try{await upload(modal);}catch(error){setStatus(modal,error.message);toast(error.message);return;}return original();};});
   };
-  new MutationObserver(()=>document.querySelectorAll('.rb-letter-modal').forEach(enhance)).observe(document.body,{childList:true,subtree:true});
-  document.querySelectorAll('.rb-letter-modal').forEach(enhance);
+  new MutationObserver(()=>document.querySelectorAll('.rb-letter-modal,#finalReimbursementModal').forEach(enhance)).observe(document.body,{childList:true,subtree:true});
+  document.querySelectorAll('.rb-letter-modal,#finalReimbursementModal').forEach(enhance);
 }
 queueMicrotask(installReimbursementReceiptUpload);
