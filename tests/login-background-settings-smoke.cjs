@@ -18,6 +18,7 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   await page.waitForFunction(() => document.documentElement.classList.contains('ops-ui-ready'));
   await page.evaluate(() => window.show('settings'));
   await page.locator('#loginBackgroundManager').waitFor();
+  assert.equal(await page.locator('.local-mode-card').count(), 0, 'obsolete local-development card must not be rendered');
   assert.equal(await page.locator('#localUserManager').isVisible(), true, 'Super Admin must see user management');
   assert.equal(await page.locator('#managedPosition').count(), 1, 'user management must include a position field');
   assert.match(await page.locator('#managedRole').innerText(), /Super Admin/, 'Super Admin role must be available');
