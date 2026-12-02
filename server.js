@@ -16,7 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.02-r26';
+const buildVersion = '2026.12.02-r27';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -66,6 +66,7 @@ async function connection() {
       await mysqlPool.query('CREATE TABLE IF NOT EXISTS app_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
       await mysqlPool.query('CREATE TABLE IF NOT EXISTS internet_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
       await mysqlPool.query('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id VARCHAR(100) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+      await mysqlPool.query('CREATE TABLE IF NOT EXISTS login_media (id VARCHAR(80) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
     }
     return mysqlPool;
   }
@@ -75,6 +76,7 @@ async function connection() {
     sqlite.exec('CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
     sqlite.exec('CREATE TABLE IF NOT EXISTS internet_state (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
     sqlite.exec('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime_type TEXT NOT NULL, content BLOB NOT NULL, updated_at TEXT NOT NULL)');
+    sqlite.exec('CREATE TABLE IF NOT EXISTS login_media (id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime_type TEXT NOT NULL, content BLOB NOT NULL, updated_at TEXT NOT NULL)');
   }
   return sqlite;
 }
@@ -167,6 +169,19 @@ async function saveReceipt(value) {
   else db.prepare('INSERT INTO reimbursement_receipts (reimbursement_id,filename,mime_type,content,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(reimbursement_id) DO UPDATE SET filename=excluded.filename, mime_type=excluded.mime_type, content=excluded.content, updated_at=excluded.updated_at').run(receipt.id, receipt.filename, receipt.mimeType, receipt.content, updatedAt);
   return { filename: receipt.filename, updatedAt };
 }
+
+const loginMediaId = value => { const id=String(value||'').trim(); if(!/^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/.test(id)) throw new Error('ID media login tidak valid.'); return id; };
+function loginMediaUpload(value) {
+  const id=loginMediaId(value.id),mimeType=String(value.mimeType||'').toLowerCase();
+  if(!['image/jpeg','image/png','image/webp','video/mp4','video/webm'].includes(mimeType))throw new Error('Format media login tidak diizinkan.');
+  const encoded=String(value.data||'').replace(/^data:[^;]+;base64,/, '');if(!encoded||!/^[A-Za-z0-9+/=]+$/.test(encoded))throw new Error('Data media login tidak valid.');
+  const content=Buffer.from(encoded,'base64'),maxBytes=mimeType.startsWith('video/')?5*1024*1024:2*1024*1024;if(!content.length||content.length>maxBytes)throw new Error(mimeType.startsWith('video/')?'Ukuran video maksimal 5 MB.':'Ukuran foto maksimal 2 MB.');
+  return{id,mimeType,content,filename:path.basename(String(value.filename||'background')).slice(0,255)||'background'};
+}
+async function listLoginMedia(){const db=await connection(),rows=useMysql?(await db.query('SELECT id,filename,mime_type,updated_at FROM login_media ORDER BY updated_at ASC'))[0]:db.prepare('SELECT id,filename,mime_type,updated_at FROM login_media ORDER BY updated_at ASC').all();return rows.map(row=>({id:row.id,filename:row.filename,mimeType:row.mime_type,updatedAt:row.updated_at,url:`/api/login-media/${encodeURIComponent(row.id)}`}));}
+async function saveLoginMedia(value){const media=loginMediaUpload(value),db=await connection(),count=useMysql?Number((await db.query('SELECT COUNT(*) AS count FROM login_media WHERE id<>?',[media.id]))[0][0].count):Number(db.prepare('SELECT COUNT(*) AS count FROM login_media WHERE id<>?').get(media.id).count);if(count>=4)throw new Error('Maksimal 4 media background. Hapus salah satu media terlebih dahulu.');const updatedAt=new Date().toISOString();if(useMysql)await db.execute('INSERT INTO login_media (id,filename,mime_type,content,updated_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE filename=VALUES(filename),mime_type=VALUES(mime_type),content=VALUES(content),updated_at=VALUES(updated_at)',[media.id,media.filename,media.mimeType,media.content,updatedAt]);else db.prepare('INSERT INTO login_media (id,filename,mime_type,content,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET filename=excluded.filename,mime_type=excluded.mime_type,content=excluded.content,updated_at=excluded.updated_at').run(media.id,media.filename,media.mimeType,media.content,updatedAt);return{id:media.id,filename:media.filename,mimeType:media.mimeType,updatedAt,url:`/api/login-media/${encodeURIComponent(media.id)}`};}
+async function deleteLoginMedia(id){const db=await connection(),key=loginMediaId(id);if(useMysql)await db.execute('DELETE FROM login_media WHERE id=?',[key]);else db.prepare('DELETE FROM login_media WHERE id=?').run(key);}
+async function readLoginMedia(id){const db=await connection(),key=loginMediaId(id);return useMysql?(await db.query('SELECT filename,mime_type,content FROM login_media WHERE id=?',[key]))[0][0]||null:db.prepare('SELECT filename,mime_type,content FROM login_media WHERE id=?').get(key)||null;}
 
 async function readReceipt(id) {
   const db = await connection();
@@ -632,6 +647,11 @@ const server = http.createServer(async (request, response) => {
   const requestUrl = new URL(request.url, `http://${host}:${port}`);
   try {
     if (requestUrl.pathname === '/api/health' && request.method === 'GET') return json(response, 200, { ok: true, service: 'ops-report-local-db', build: buildVersion });
+    if (requestUrl.pathname === '/api/login-media' && request.method === 'GET') return json(response, 200, { ok:true, media:await listLoginMedia() });
+    if (requestUrl.pathname === '/api/login-media' && request.method === 'POST') return json(response, 200, { ok:true, media:await saveLoginMedia(await requestBody(request)) });
+    const loginMediaMatch=requestUrl.pathname.match(/^\/api\/login-media\/([A-Za-z0-9_-]+)$/);
+    if(loginMediaMatch&&request.method==='DELETE'){await deleteLoginMedia(loginMediaMatch[1]);return json(response,200,{ok:true});}
+    if(loginMediaMatch&&request.method==='GET'){const media=await readLoginMedia(loginMediaMatch[1]);if(!media)return text(response,404,'Media tidak ditemukan.');response.writeHead(200,{'content-type':media.mime_type,'content-length':media.content.length,'cache-control':'private, max-age=300',...securityHeaders});return response.end(media.content);}
     if (requestUrl.pathname === '/api/reimbursements/receipt' && request.method === 'POST') return json(response, 200, { ok: true, ...(await saveReceipt(await requestBody(request))) });
     const receiptMatch = requestUrl.pathname.match(/^\/api\/reimbursements\/([A-Za-z0-9_-]+)\/receipt$/);
     if (receiptMatch && request.method === 'GET') {
