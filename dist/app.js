@@ -1912,7 +1912,15 @@ function installLocalAccessControl(){
   /* Tombol tindakan selalu dikelompokkan; versi markup lama menaruhnya pada
      grid utama sehingga terlihat terlalu berjauhan. */
   let formActions=$('#loginUserForm .user-form-actions');
-  if(!formActions){formActions=document.createElement('div');formActions.className='user-form-actions';const save=$('#saveLoginUser'),cancel=$('#cancelLoginUser');save.before(formActions);formActions.append(save,cancel);}
+  const groupFormActions=()=>{
+    const save=$('#saveLoginUser'),cancel=$('#cancelLoginUser');if(!save||!cancel)return;
+    if(!formActions){formActions=document.createElement('div');formActions.className='user-form-actions';save.before(formActions);}
+    /* Inline layout also repairs a form rebuilt before fresh CSS is loaded. */
+    Object.assign(formActions.style,{display:'flex',alignItems:'center',justifyContent:'flex-start',gap:'12px',gridColumn:'1 / -1',paddingTop:'14px'});
+    if(save.parentElement!==formActions||cancel.parentElement!==formActions)formActions.replaceChildren(save,cancel);
+  };
+  groupFormActions();
+  new MutationObserver(groupFormActions).observe(form,{childList:true});
   const role=$('#managedRole');
   /* Satu sumber pilihan peran. Rilis lama pernah menambahkan Viewer dan
      Super Admin dari dua jalur sehingga dropdown dapat berisi duplikat. */
