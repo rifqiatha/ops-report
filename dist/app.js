@@ -1910,8 +1910,12 @@ function installLocalAccessControl(){
   };
   const form=$('#loginUserForm');if(!form)return;
   const role=$('#managedRole');
-  if(!role.querySelector('option[value="Viewer"]'))role.insertAdjacentHTML('beforeend','<option value="Viewer">Viewer</option>');
-  if(!role.querySelector('option[value="Super Admin"]'))role.insertAdjacentHTML('beforeend','<option value="Super Admin">Super Admin</option>');
+  /* Satu sumber pilihan peran. Rilis lama pernah menambahkan Viewer dan
+     Super Admin dari dua jalur sehingga dropdown dapat berisi duplikat. */
+  const roleOptions=['Operator','Administrator','Viewer','Super Admin'];
+  const selectedRole=role.value;
+  role.replaceChildren(...roleOptions.map(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;return option}));
+  role.value=roleOptions.includes(selectedRole)?selectedRole:'Operator';
   if(!$('#managedPermissions'))role.closest('label').insertAdjacentHTML('afterend',`<fieldset id="managedPermissions" class="permission-field"><legend>Akses menu</legend><div>${modules.map(([id,label])=>`<label><input type="checkbox" value="${id}" checked> ${label}</label>`).join('')}</div></fieldset>`);
   const permissionInputs=()=>$$('#managedPermissions input');
   const setPermissions=values=>permissionInputs().forEach(input=>input.checked=values.includes(input.value));

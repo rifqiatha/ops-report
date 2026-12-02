@@ -22,6 +22,8 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   assert.equal(await page.locator('#localUserManager').isVisible(), true, 'Super Admin must see user management');
   assert.equal(await page.locator('#managedPosition').count(), 1, 'user management must include a position field');
   assert.match(await page.locator('#managedRole').innerText(), /Super Admin/, 'Super Admin role must be available');
+  const roles = await page.locator('#managedRole option').evaluateAll(options => options.map(option => option.value));
+  assert.deepEqual(roles, ['Operator', 'Administrator', 'Viewer', 'Super Admin'], 'role choices must be unique and predictable');
   const upload = page.locator('#loginBackgroundFiles');
   assert.equal(await upload.count(), 1, 'upload background must only exist in Settings');
   assert.match(await upload.getAttribute('accept'), /image\/jpeg.*video\/webm/, 'upload must use the restricted media allowlist');
