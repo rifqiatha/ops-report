@@ -18,13 +18,15 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
 
   const documentResponse = await page.goto(url, { waitUntil: 'domcontentloaded' });
   assert.match(documentResponse.headers()['cache-control'] || '', /no-store/, 'HTML must revalidate after a deployment');
-  if (await page.locator('#login').isVisible()) await page.locator('#loginBtn').click();
+  assert.equal(documentResponse.headers()['x-frame-options'], 'DENY', 'HTML must refuse framing');
+  assert.equal(documentResponse.headers()['x-content-type-options'], 'nosniff', 'HTML must refuse MIME sniffing');
+  if (await page.locator('#login').isVisible()) { await page.locator('#password').fill('admin123'); await page.locator('#loginBtn').click(); }
   await page.waitForFunction(() => document.documentElement.classList.contains('ops-ui-ready'));
   assert.equal(xlsxRequests.length, 0, 'XLSX must not load until a file import is requested');
   assert.equal(await page.locator('#monthlyDetailedDocument').count(), 0, 'monthly document must remain lazy on dashboard');
 
   const assetHeaders = await page.evaluate(async () => {
-    const response = await fetch('app.js?v=20261202-r17', { cache: 'no-store' });
+    const response = await fetch('app.js?v=20261202-r18', { cache: 'no-store' });
     return response.headers.get('cache-control') || '';
   });
   assert.match(assetHeaders, /immutable/, 'versioned JavaScript must be cacheable');

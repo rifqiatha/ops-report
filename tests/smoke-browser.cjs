@@ -10,7 +10,7 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(url, {waitUntil:'domcontentloaded'});
-  if (await page.locator('#login').isVisible()) await page.locator('#loginBtn').click();
+  if (await page.locator('#login').isVisible()) { await page.locator('#password').fill('admin123'); await page.locator('#loginBtn').click(); }
   await page.evaluate(() => show('work'));
   await page.waitForSelector('#workFilterCategory');
   await page.selectOption('#workFilterCategory','IP-PBX');

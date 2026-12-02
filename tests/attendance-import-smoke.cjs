@@ -13,7 +13,7 @@ if (!fixtures.length) throw new Error('Set OPS_ATTENDANCE_FIXTURES to at least o
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(process.env.OPS_TEST_URL || 'http://127.0.0.1:43872', { waitUntil: 'domcontentloaded' });
-  if (await page.locator('#login').isVisible()) await page.locator('#loginBtn').click();
+  if (await page.locator('#login').isVisible()) { await page.locator('#password').fill('admin123'); await page.locator('#loginBtn').click(); }
   await page.waitForFunction(() => document.documentElement.classList.contains('ops-ui-ready') && Boolean(window.XLSX));
   await page.evaluate(() => show('attendance'));
   await page.locator('#attendance .import input').setInputFiles(fixtures);

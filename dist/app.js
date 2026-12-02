@@ -1815,7 +1815,7 @@ function installLoginExperience(){
   /* Slideshow latar bersifat lokal untuk browser ini; tidak menyentuh data OPS. */
   const legacyBackgroundKey='ops-report-login-background',slideshowKey='ops-report-login-background-slides',scene=login.querySelector('.login-scene'),card=login.querySelector('.login-card');
   let temporaryBackgroundUrls=[],slides=[],slideIndex=0,slideshowTimer=0;
-  const showLoginMessage=(text,isError=false)=>{const message=$('#loginMessage');if(message){message.textContent=text;message.classList.toggle('error',isError);}};
+  const showLoginMessage=(text,isError=false)=>{const message=$('#loginMessage');if(message){message.textContent=text;message.classList.toggle('error',isError);}const status=$('#loginMediaStatus');if(status)status.textContent=text;};
   const readSlides=()=>{try{const value=JSON.parse(localStorage.getItem(slideshowKey)||'[]');if(Array.isArray(value)&&value.length)return value;}catch{}try{const old=JSON.parse(localStorage.getItem(legacyBackgroundKey)||'null');return old?.src?[old]:[];}catch{return[]}};
   const updateSlideStatus=()=>{const status=$('#loginMediaStatus');if(status)status.textContent=slides.length?`Slide ${slideIndex+1} dari ${slides.length} · berganti otomatis setiap 12 detik`:'Belum ada media dipilih.';};
   const applyLoginBackground=index=>{
@@ -1830,11 +1830,12 @@ function installLoginExperience(){
   const persistSlides=()=>{const permanent=slides.filter(media=>!media.temporary);if(permanent.length)localStorage.setItem(slideshowKey,JSON.stringify(permanent));else localStorage.removeItem(slideshowKey);localStorage.removeItem(legacyBackgroundKey);};
   if(scene&&card){
     scene.removeAttribute('aria-hidden');
-    card.querySelector('#loginMessage')?.insertAdjacentHTML('afterend','<section class="login-media-manager" aria-label="Pengaturan background login"><div><b>Background login</b><span id="loginMediaStatus">Belum ada media dipilih.</span></div><label class="login-media-upload">Upload foto / video<input id="loginBackgroundFiles" type="file" accept="image/*,video/*" multiple></label><button type="button" class="login-media-button" id="loginBackgroundNext">Media berikutnya</button><button type="button" class="login-media-button" id="clearLoginBackground">Reset</button></section>');
+    const settings=$('#settings');
+    if(settings&&!$('#loginBackgroundManager'))settings.querySelector('.settings-grid')?.insertAdjacentHTML('beforeend','<section class="panel login-background-manager" id="loginBackgroundManager" aria-label="Pengaturan background login"><div class="login-background-heading"><div><p class="eyebrow">TAMPILAN LOGIN</p><h3>Background halaman masuk</h3><p>Media hanya dapat diubah oleh Administrator dan berlaku pada browser ini.</p></div><span class="badge neutral">Khusus Administrator</span></div><div class="login-background-actions"><span id="loginMediaStatus">Belum ada media dipilih.</span><label class="login-background-upload">Upload foto / video<input id="loginBackgroundFiles" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple></label><button type="button" class="outline" id="loginBackgroundNext">Media berikutnya</button><button type="button" class="outline" id="clearLoginBackground">Reset</button></div></section>');
     slides=readSlides().filter(media=>media?.src&&['image','video'].includes(media.type));applyLoginBackground(0);startSlideshow();
-    $('#loginBackgroundFiles')?.addEventListener('change',async event=>{const files=[...event.target.files||[]].slice(0,4);if(!files.length)return;temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url));temporaryBackgroundUrls=[];const loaded=await Promise.all(files.map(file=>new Promise(resolve=>{const type=file.type.startsWith('video/')?'video':file.type.startsWith('image/')?'image':'';if(!type)return resolve(null);if(file.size>650000){const src=URL.createObjectURL(file);temporaryBackgroundUrls.push(src);return resolve({type,src,temporary:true});}const reader=new FileReader();reader.onload=()=>resolve({type,src:String(reader.result)});reader.onerror=()=>resolve(null);reader.readAsDataURL(file);})));slides=loaded.filter(Boolean);slideIndex=0;try{persistSlides();applyLoginBackground(0);startSlideshow();showLoginMessage(`${slides.length} media background siap digunakan.`);}catch{applyLoginBackground(0);startSlideshow();showLoginMessage('Media aktif untuk sesi ini; ukuran penyimpanan browser tidak mencukupi.',true);}});
-    $('#loginBackgroundNext')?.addEventListener('click',()=>{if(slides.length>1)applyLoginBackground(slideIndex+1);});
-    $('#clearLoginBackground')?.addEventListener('click',()=>{temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url));temporaryBackgroundUrls=[];slides=[];clearInterval(slideshowTimer);persistSlides();applyLoginBackground(0);showLoginMessage('Background bawaan dipulihkan.');});
+    $('#loginBackgroundFiles')?.addEventListener('change',async event=>{if(activeUser()?.role!=='Administrator'){event.target.value='';return toast('Hanya Administrator yang dapat mengubah background login.');}const files=[...event.target.files||[]].slice(0,4),allowed={'image/jpeg':'image','image/png':'image','image/webp':'image','video/mp4':'video','video/webm':'video'};if(!files.length)return;const invalid=files.find(file=>!allowed[file.type]||file.size>(allowed[file.type]==='video'?8:2)*1024*1024);if(invalid){event.target.value='';return showLoginMessage('Gunakan JPG, PNG, WebP (maks. 2 MB) atau MP4, WebM (maks. 8 MB).',true);}temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url));temporaryBackgroundUrls=[];const loaded=await Promise.all(files.map(file=>new Promise(resolve=>{const type=allowed[file.type];if(file.size>650000){const src=URL.createObjectURL(file);temporaryBackgroundUrls.push(src);return resolve({type,src,temporary:true});}const reader=new FileReader();reader.onload=()=>resolve({type,src:String(reader.result)});reader.onerror=()=>resolve(null);reader.readAsDataURL(file);})));slides=loaded.filter(Boolean);slideIndex=0;try{persistSlides();applyLoginBackground(0);startSlideshow();showLoginMessage(`${slides.length} media background siap digunakan.`);}catch{applyLoginBackground(0);startSlideshow();showLoginMessage('Media aktif untuk sesi ini; ukuran penyimpanan browser tidak mencukupi.',true);}});
+    $('#loginBackgroundNext')?.addEventListener('click',()=>{if(activeUser()?.role!=='Administrator')return toast('Hanya Administrator yang dapat mengubah background login.');if(slides.length>1)applyLoginBackground(slideIndex+1);});
+    $('#clearLoginBackground')?.addEventListener('click',()=>{if(activeUser()?.role!=='Administrator')return toast('Hanya Administrator yang dapat mengubah background login.');temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url));temporaryBackgroundUrls=[];slides=[];clearInterval(slideshowTimer);persistSlides();applyLoginBackground(0);showLoginMessage('Background bawaan dipulihkan.');});
     addEventListener('beforeunload',()=>temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url)),{once:true});
   }
   const settings=$('#settings');
@@ -1891,6 +1892,7 @@ function installLocalAccessControl(){
     $$('[data-new]').forEach(button=>button.classList.toggle('hidden',!access.includes(button.dataset.new)));
     $$('.report-page .add').forEach(button=>{const module=button.closest('.report-page')?.dataset.module;button.classList.toggle('hidden',!!module&&!access.includes(module));});
     $('#localUserManager')?.classList.toggle('hidden',user?.role!=='Administrator');
+    $('#loginBackgroundManager')?.classList.toggle('hidden',user?.role!=='Administrator');
     const active=$('.page.active-page')?.id;if(active&&!access.includes(active)){const next=modules.find(([id])=>access.includes(id))?.[0];if(next)show(next);}
   };
   const form=$('#loginUserForm');if(!form)return;
@@ -2001,7 +2003,7 @@ queueMicrotask(installOfficialHolidayCalendar2026);
 /* Keep the visual upload control operable in Chromium's embedded preview as
    well as a normal browser. */
 function strengthenLoginMediaUpload(){
-  const input=$('#loginBackgroundFiles'),label=input?.closest('.login-media-upload');
+  const input=$('#loginBackgroundFiles'),label=input?.closest('.login-background-upload');
   if(!input||!label||label.dataset.uploadReady)return;
   label.dataset.uploadReady='1';
   label.tabIndex=0;label.setAttribute('role','button');

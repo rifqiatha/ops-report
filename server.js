@@ -16,7 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.02-r17';
+const buildVersion = '2026.12.02-r18';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -114,13 +114,20 @@ async function writeDatabase(database) {
   await writePayload('app_state', JSON.stringify(database), updatedAt);
 }
 
+const securityHeaders = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'permissions-policy': 'camera=(self), microphone=(), geolocation=()'
+};
+
 function json(response, status, body) {
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...securityHeaders });
   response.end(JSON.stringify(body));
 }
 
 function text(response, status, body, contentType = 'text/plain; charset=utf-8') {
-  response.writeHead(status, { 'content-type': contentType });
+  response.writeHead(status, { 'content-type': contentType, ...securityHeaders });
   response.end(body);
 }
 
@@ -612,7 +619,8 @@ async function staticFile(requestUrl, response) {
     const versionedAsset = !isDocument && requestUrl.searchParams.has('v');
     response.writeHead(200, {
       'content-type': mime[extension] || 'application/octet-stream',
-      'cache-control': isDocument ? 'no-store, max-age=0, must-revalidate' : versionedAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate'
+      'cache-control': isDocument ? 'no-store, max-age=0, must-revalidate' : versionedAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate',
+      ...securityHeaders
     });
     response.end(content);
   } catch (error) {
@@ -629,7 +637,7 @@ const server = http.createServer(async (request, response) => {
     if (receiptMatch && request.method === 'GET') {
       const receipt = await readReceipt(receiptId(receiptMatch[1]));
       if (!receipt) return text(response, 404, 'Struk belum diunggah.');
-      response.writeHead(200, { 'content-type': receipt.mime_type, 'content-length': receipt.content.length, 'content-disposition': `inline; filename="${receipt.filename.replace(/["\\]/g, '')}"`, 'cache-control': 'private, no-store' });
+      response.writeHead(200, { 'content-type': receipt.mime_type, 'content-length': receipt.content.length, 'content-disposition': `inline; filename="${receipt.filename.replace(/["\\]/g, '')}"`, 'cache-control': 'private, no-store', ...securityHeaders });
       return response.end(receipt.content);
     }
     if (requestUrl.pathname === '/api/state' && request.method === 'GET') return json(response, 200, publicState(await readDatabase()));
@@ -680,7 +688,7 @@ const server = http.createServer(async (request, response) => {
       const target = new URL(config.endpoint);
       target.searchParams.set('token', config.token);
       target.searchParams.set('callback', callback);
-      response.writeHead(302, { location:target.toString(), 'cache-control':'no-store' });
+      response.writeHead(302, { location:target.toString(), 'cache-control':'no-store', ...securityHeaders });
       return response.end();
     }
     if (requestUrl.pathname === '/api/temperature/config' && request.method === 'POST') {
@@ -723,7 +731,7 @@ const server = http.createServer(async (request, response) => {
       const target = new URL(endpoint);
       target.searchParams.set('token', token);
       target.searchParams.set('callback', callback);
-      response.writeHead(302, { location: target.toString(), 'cache-control': 'no-store' });
+      response.writeHead(302, { location: target.toString(), 'cache-control': 'no-store', ...securityHeaders });
       return response.end();
     }
     if (requestUrl.pathname === '/api/work/status' && request.method === 'GET') return json(response, 200, { ok: true, state: publicState(await readDatabase()).workSync });
@@ -735,7 +743,7 @@ const server = http.createServer(async (request, response) => {
       const target = new URL(config.endpoint);
       target.searchParams.set('token', config.token);
       target.searchParams.set('callback', callback);
-      response.writeHead(302, { location: target.toString(), 'cache-control': 'no-store' });
+      response.writeHead(302, { location: target.toString(), 'cache-control': 'no-store', ...securityHeaders });
       return response.end();
     }
     if (requestUrl.pathname === '/api/work/config' && request.method === 'POST') {
@@ -751,6 +759,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (requestUrl.pathname === '/api/work/sync' && request.method === 'POST') return json(response, 200, { ok: true, ...(await syncWork()) });
     if (requestUrl.pathname === '/api/work/push' && request.method === 'POST') return json(response, 200, { ok: true, ...(await pushWorkSheet(await readDatabase())) });
+    if (!['GET','HEAD'].includes(request.method)) return text(response, 405, 'Metode tidak diizinkan.');
     return staticFile(requestUrl, response);
   } catch (error) {
     console.error(`${request.method} ${requestUrl.pathname}:`, error.message);

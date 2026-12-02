@@ -10,7 +10,7 @@ async function ready(page) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  if (await page.locator('#login').isVisible()) await page.locator('#loginBtn').click();
+  if (await page.locator('#login').isVisible()) { await page.locator('#password').fill('admin123'); await page.locator('#loginBtn').click(); }
   await page.waitForFunction(() => document.documentElement.classList.contains('ops-ui-ready'));
   await page.waitForTimeout(250);
   return errors;

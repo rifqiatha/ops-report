@@ -9,7 +9,7 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const page = await browser.newPage();
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  if (await page.locator('#login').isVisible()) await page.locator('#loginBtn').click();
+  if (await page.locator('#login').isVisible()) { await page.locator('#password').fill('admin123'); await page.locator('#loginBtn').click(); }
   await page.evaluate(() => show('monthly'));
   await page.waitForSelector('#monthlyTemperatureRows tr[data-day="1"]');
   await page.evaluate(() => {
