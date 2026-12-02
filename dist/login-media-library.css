@@ -1,0 +1,10 @@
+.login-media-library{margin-top:14px;padding-top:14px;border-top:1px solid #e7eef7}
+.login-media-library-title{display:flex;align-items:center;justify-content:space-between;margin:0 0 9px;color:#27466c;font-size:12px;font-weight:800}
+.login-media-library-title span{padding:3px 8px;border-radius:99px;background:#edf4ff;color:#2860b8;font-size:11px}
+.login-media-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.login-media-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:8px 9px;border:1px solid #dce7f3;border-radius:9px;background:#fbfdff}
+.login-media-kind{padding:3px 6px;border-radius:5px;background:#eaf2ff;color:#2860b8;font-size:10px;font-weight:800}
+.login-media-name{overflow:hidden;color:#3c5575;font-size:12px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+.login-media-remove{min-block-size:30px!important;padding:4px 9px!important;border-color:#efb7bd!important;color:#bd2636!important;font-size:11px!important}
+.login-media-empty{margin:0;color:#6e8099;font-size:12px}
+@media(max-width:700px){.login-media-list{grid-template-columns:1fr}}
