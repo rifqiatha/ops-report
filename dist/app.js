@@ -163,9 +163,10 @@ function installSingleRequestDeletion(){
   const body=$('#requestRows');
   if(!body)return;
   const decorate=()=>body.querySelectorAll('tr').forEach(row=>{
-    const actions=row.querySelector('.request-actions'),edit=row.querySelector('[data-edit^="request:"]');
-    if(!actions||!edit||actions.querySelector('[data-delete-request]'))return;
-    const index=Number(edit.dataset.edit.split(':')[1]);
+    const actions=row.querySelector('.request-actions');
+    if(!actions||actions.querySelector('[data-delete-request]'))return;
+    const index=Number(actions.querySelector('[data-request-document]')?.dataset.requestDocument);
+    if(!Number.isInteger(index))return;
     actions.insertAdjacentHTML('beforeend',`<button type="button" class="outline request-delete" data-delete-request="${index}">Hapus</button>`);
   });
   const observer=new MutationObserver(()=>requestAnimationFrame(decorate));
@@ -2422,8 +2423,10 @@ function installMonthlyParafAndWorkReport(){
       if(row.querySelector('.temperature-day-reason'))return;
       const key=`${year}-${String(month+1).padStart(2,'0')}-${String(row.dataset.day).padStart(2,'0')}`;
       const record=data.server.find(item=>String(item?.[1]||'').toLowerCase()===String(room).toLowerCase()&&stamp(item?.[0])===key);
-      const cell=row.cells?.[row.cells.length-1],source=String(record?.[6]||sharedParaf()||'');
-      if(cell&&record&&source.startsWith('data:image')&&!cell.querySelector('img'))cell.innerHTML=paraf(source);
+      const cell=row.cells?.[row.cells.length-1],source=String(record?.[6]||sharedParaf()||''),date=new Date(year,month,Number(row.dataset.day)),nonWorking=[0,6].includes(date.getDay())||/izin|cuti|libur|tanggal merah/i.test(String(record?.[5]||''));
+      if(!cell)return;
+      if(nonWorking){cell.replaceChildren();return;}
+      if(record&&source.startsWith('data:image')&&!cell.querySelector('img'))cell.innerHTML=paraf(source);
     });
   };
   new MutationObserver(()=>requestAnimationFrame(addMonthlyParaf)).observe($('#monthlyTemperatureRows'),{childList:true,subtree:true});
@@ -2920,4 +2923,19 @@ setTimeout(()=>{
   style.id='ops-temperature-action-layout';
   style.textContent='.temperature-sheet-buttons{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-column:1/-1!important;inline-size:100%!important;gap:10px!important}.temperature-sheet-buttons button{inline-size:100%!important}@media(max-width:560px){.temperature-sheet-buttons{grid-template-columns:1fr!important}}';
   document.head.append(style);
+},0);
+
+/* Cetak laporan pekerjaan yang final: header tabel selalu dicetak ulang pada
+   tiap halaman dan kategori tidak masuk ke dokumen cetak. */
+setTimeout(()=>{
+  const parse=value=>{const text=String(value||'').trim(),numeric=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(numeric)return new Date(+numeric[3],+numeric[2]-1,+numeric[1]);const named=text.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)[a-z]*\s+(\d{4})$/i),months={jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11};return named?new Date(+named[3],months[named[2].toLowerCase().slice(0,3)],+named[1]):new Date('invalid');};
+  const printWorkFinal=()=>{
+    const search=String($('#workFilterSearch')?.value||'').trim().toLowerCase(),periodValue=$('#workFilterPeriod')?.value||'',period=$('#workFilterPeriod')?.selectedOptions?.[0]?.textContent||'Semua periode',category=$('#workFilterCategory')?.value||'';
+    const rows=(data.work||[]).filter(row=>{const date=parse(row[0]),month=Number.isNaN(date.getTime())?'':`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;return(!category||row[1]===category)&&(!periodValue||month===periodValue)&&(!search||row.join(' ').toLowerCase().includes(search));}).sort((a,b)=>parse(b[0])-parse(a[0])).map((row,index)=>{const date=parse(row[0]),month=Number.isNaN(date.getTime())?'—':date.toLocaleDateString('id-ID',{month:'short',year:'2-digit'});return `<tr><td>${index+1}</td><td>${esc(month)}</td><td>${esc(row[0])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">Tidak ada data sesuai filter.</td></tr>';
+    const colors=(()=>{try{return JSON.parse(localStorage.getItem('ops-work-print-colors')||'{}')}catch{return{}}})(),title=/^#[0-9a-f]{6}$/i.test(colors.title||'')?colors.title:'#fff',header=/^#[0-9a-f]{6}$/i.test(colors.header||'')?colors.header:'#c9c9c9',body=/^#[0-9a-f]{6}$/i.test(colors.body||'')?colors.body:'#fff';
+    const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Laporan Pekerjaan</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:8.3pt Arial;color:#000}.report-title{background:${title};border:1px solid #222;padding:3mm 4mm;margin:0 0 3mm;text-align:center}h1{font-size:15pt;margin:0 0 1.4mm}p{margin:0;font-size:8.5pt}table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}tr{break-inside:avoid}th,td{border:1px solid #222;padding:1.4mm;vertical-align:top;overflow-wrap:anywhere;background:${body}}th{background:${header};text-align:center;font-weight:700}th:nth-child(1),td:nth-child(1){width:5%;text-align:center}th:nth-child(2){width:9%}th:nth-child(3){width:12%}th:nth-child(4){width:24%}th:nth-child(5),th:nth-child(6){width:25%}.empty{text-align:center!important}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><section class="report-title"><h1>LAPORAN PEKERJAAN</h1><p><b>Periode:</b> ${esc(period)}</p></section><table><thead><tr><th>No.</th><th>Bulan</th><th>Tanggal</th><th>Judul</th><th>Detail Permasalahan</th><th>Solusi</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
+    win.document.close();setTimeout(()=>win.print(),250);
+  };
+  document.addEventListener('click',event=>{const button=event.target.closest('#workPrintFiltered,#printAll');if(!button)return;if(button.id==='printAll'&&!$('#work')?.classList.contains('active-page'))return;event.preventDefault();event.stopImmediatePropagation();printWorkFinal();},true);
 },0);
