@@ -26,7 +26,7 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   assert.equal(await page.locator('#monthlyDetailedDocument').count(), 0, 'monthly document must remain lazy on dashboard');
 
   const assetHeaders = await page.evaluate(async () => {
-    const response = await fetch('app.js?v=20261202-r21', { cache: 'no-store' });
+    const response = await fetch('app.js?v=20261202-r22', { cache: 'no-store' });
     return response.headers.get('cache-control') || '';
   });
   assert.match(assetHeaders, /immutable/, 'versioned JavaScript must be cacheable');
