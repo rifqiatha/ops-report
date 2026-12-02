@@ -16,7 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.02-r27';
+const buildVersion = '2026.12.02-r29';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -62,11 +62,17 @@ async function connection() {
   if (useMysql) {
     if (!mysqlPool) {
       const mysql = require('mysql2/promise');
-      mysqlPool = mysql.createPool({host:process.env.OPS_MYSQL_HOST || '127.0.0.1', port:Number(process.env.OPS_MYSQL_PORT || 3306), user:process.env.OPS_MYSQL_USER || 'root', password:process.env.OPS_MYSQL_PASSWORD || '', database:process.env.OPS_MYSQL_DATABASE || 'ops_report', connectionLimit:5, charset:'utf8mb4'});
-      await mysqlPool.query('CREATE TABLE IF NOT EXISTS app_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
-      await mysqlPool.query('CREATE TABLE IF NOT EXISTS internet_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
-      await mysqlPool.query('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id VARCHAR(100) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
-      await mysqlPool.query('CREATE TABLE IF NOT EXISTS login_media (id VARCHAR(80) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+      const pool = mysql.createPool({host:process.env.OPS_MYSQL_HOST || '127.0.0.1', port:Number(process.env.OPS_MYSQL_PORT || 3306), user:process.env.OPS_MYSQL_USER || 'root', password:process.env.OPS_MYSQL_PASSWORD || '', database:process.env.OPS_MYSQL_DATABASE || 'ops_report', connectionLimit:5, charset:'utf8mb4'});
+      try {
+        await pool.query('CREATE TABLE IF NOT EXISTS app_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+        await pool.query('CREATE TABLE IF NOT EXISTS internet_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+        await pool.query('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id VARCHAR(100) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+        await pool.query('CREATE TABLE IF NOT EXISTS login_media (id VARCHAR(80) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+        mysqlPool = pool;
+      } catch (error) {
+        await pool.end().catch(() => {});
+        throw error;
+      }
     }
     return mysqlPool;
   }
@@ -788,9 +794,20 @@ const server = http.createServer(async (request, response) => {
 });
 
 async function start() {
-  if (useMysql && !await readPayload('app_state')) throw new Error('MySQL belum berisi data OPS Report. Jalankan migrate-mysql.js sebelum menggunakan MySQL.');
+  /* Database MySQL baru harus dapat boot tanpa prosedur manual. Saat browser
+     pertama kali membuka aplikasi, bridge akan mengirim data lokal yang ada;
+     database kosong tidak boleh membuat container berhenti. */
+  if (useMysql) {
+    let lastError;
+    for (let attempt = 1; attempt <= 12; attempt += 1) {
+      try { await connection(); lastError = null; break; }
+      catch (error) { lastError = error; await new Promise(resolve => setTimeout(resolve, 2500)); }
+    }
+    if (lastError) throw new Error(`MySQL belum siap setelah 30 detik: ${lastError.message}`);
+    if (!await readPayload('app_state')) await writeDatabase(blankDatabase());
+  }
   const database = await readDatabase();
-  if (!useMysql) await writeDatabase(database);
+  if (!database.initialized) await writeDatabase(database);
   schedule(database);
   server.listen(port, host, () => {
     console.log(`OPS Report siap di http://${host}:${port}`);
