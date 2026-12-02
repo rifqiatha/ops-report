@@ -1909,18 +1909,28 @@ function installLocalAccessControl(){
     const active=$('.page.active-page')?.id;if(active&&!access.includes(active)){const next=modules.find(([id])=>access.includes(id))?.[0];if(next)show(next);}
   };
   const form=$('#loginUserForm');if(!form)return;
+  /* Tombol tindakan selalu dikelompokkan; versi markup lama menaruhnya pada
+     grid utama sehingga terlihat terlalu berjauhan. */
+  let formActions=$('#loginUserForm .user-form-actions');
+  if(!formActions){formActions=document.createElement('div');formActions.className='user-form-actions';const save=$('#saveLoginUser'),cancel=$('#cancelLoginUser');save.before(formActions);formActions.append(save,cancel);}
   const role=$('#managedRole');
   /* Satu sumber pilihan peran. Rilis lama pernah menambahkan Viewer dan
      Super Admin dari dua jalur sehingga dropdown dapat berisi duplikat. */
   const roleOptions=['Operator','Administrator','Viewer','Super Admin'];
-  const selectedRole=role.value;
-  role.replaceChildren(...roleOptions.map(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;return option}));
-  role.value=roleOptions.includes(selectedRole)?selectedRole:'Operator';
+  const normalizeRoleOptions=()=>{
+    const selectedRole=role.value;
+    const needsNormalization=role.options.length!==roleOptions.length||[...role.options].some((option,index)=>option.value!==roleOptions[index]||option.textContent!==roleOptions[index]);
+    if(needsNormalization)role.replaceChildren(...roleOptions.map(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;return option}));
+    role.value=roleOptions.includes(selectedRole)?selectedRole:'Operator';
+  };
+  normalizeRoleOptions();
+  /* Tangkap skrip/cache lama yang masih mencoba menyisipkan option kedua. */
+  new MutationObserver(normalizeRoleOptions).observe(role,{childList:true});
   if(!$('#managedPermissions'))role.closest('label').insertAdjacentHTML('afterend',`<fieldset id="managedPermissions" class="permission-field"><legend>Akses menu</legend><div>${modules.map(([id,label])=>`<label><input type="checkbox" value="${id}" checked> ${label}</label>`).join('')}</div></fieldset>`);
   const permissionInputs=()=>$$('#managedPermissions input');
   const setPermissions=values=>permissionInputs().forEach(input=>input.checked=values.includes(input.value));
   const selectedPermissions=()=>permissionInputs().filter(input=>input.checked).map(input=>input.value);
-  role.addEventListener('change',()=>setPermissions(presets[role.value]||presets.Operator));
+  if(!role.dataset.accessControlReady){role.dataset.accessControlReady='true';role.addEventListener('change',()=>setPermissions(presets[role.value]||presets.Operator));}
   let submitted=null;
   form.addEventListener('submit',()=>{submitted={username:$('#managedUsername').value.trim().toLowerCase(),access:selectedPermissions()};},true);
   form.addEventListener('submit',()=>setTimeout(()=>{if(!submitted)return;const list=users(),index=list.findIndex(user=>user.username===submitted.username);if(index>=0){list[index].access=submitted.access;localStorage.setItem(storageKey,JSON.stringify(list));}submitted=null;apply();},0));
