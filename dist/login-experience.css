@@ -30,8 +30,8 @@ body:has(#login:not(.hidden)){block-size:100dvh;overflow:hidden!important}
 .login-scene{min-block-size:100%;isolation:isolate}
 .login-scene::before{z-index:1;pointer-events:none}
 .login-scene-media,.login-background-video{position:absolute;inset:0;z-index:3!important;inline-size:100%;block-size:100%;object-fit:cover;opacity:0;transition:opacity .28s ease}
-.login-scene-media{background:center/cover no-repeat}
-.login-scene.has-custom-background .login-scene-media,.login-scene.has-custom-background .login-background-video[src]{opacity:.78!important}
+.login-scene-media{display:block;background:center/cover no-repeat}
+.login-scene.has-custom-background .login-scene-media,.login-scene.has-custom-background .login-background-video[src]{opacity:.88!important}
 .login-scene>*:not(.login-scene-media):not(.login-background-video){z-index:4}
 .login-background-controls{position:absolute;inset:auto auto 22px 22px;z-index:4!important;display:flex;align-items:center;gap:7px;padding:6px;border:1px solid #ffffff24;border-radius:11px;background:#0e1026aa;backdrop-filter:blur(12px);font-size:12px;font-weight:800;color:#fff}
 .login-background-upload,.login-background-controls button{display:inline-flex!important;align-items:center;gap:6px;margin:0!important;padding:7px 9px!important;border:0!important;border-radius:7px!important;background:transparent!important;color:#fff!important;font:inherit!important;cursor:pointer}
@@ -59,7 +59,15 @@ body:has(#login:not(.hidden)){block-size:100dvh;overflow:hidden!important}
 }
 
 .dual-sheets-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;align-items:end;padding-top:8px}.dual-sheets-grid label{display:grid;gap:6px;min-inline-size:0;color:#41516d;font-size:12px;font-weight:700}.dual-sheets-grid input{inline-size:100%;min-inline-size:0;border:1px solid #d8e1ef;border-radius:8px;padding:11px 12px;background:#fff;color:#17233b}.dual-sheets-grid .dual-sheets-auto{display:flex;align-items:center;gap:7px;padding:0;white-space:nowrap}.dual-sheets-grid .dual-sheets-auto input{inline-size:auto}.dual-sheets-grid button{min-block-size:43px;justify-content:center}.dual-sheets-grid .primary{box-shadow:0 9px 18px #2f6bff2d}
-#googleSheetsDualSync{grid-column:1/-1;inline-size:100%}
+#googleSheetsDualSync{grid-column:auto;inline-size:auto}
+
+/* Kedua aksi sinkron selalu menjadi satu kelompok: seimbang di desktop dan
+   bertumpuk hanya saat ruang layar memang sempit. */
+.temperature-sheet-buttons{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));inline-size:100%;gap:10px;justify-content:stretch}
+.temperature-sheet-buttons button{inline-size:100%}
+@media(max-width:560px){.temperature-sheet-buttons{grid-template-columns:1fr}}
+
+.request-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.request-actions .request-delete{color:#b42336;border-color:#efbbc3;background:#fffafb}.request-actions .request-delete:hover{border-color:#dd7d8a;background:#fff0f2}@media(max-width:680px){.request-actions{justify-content:flex-start}.request-actions button{min-block-size:38px}}
 
 /* Action groups share one visual rhythm across Suhu, Absensi, dan Lemburan. */
 .section-title>div:last-child{display:flex;align-items:center;gap:9px}.section-title>div:last-child button,.section-title>div:last-child .outline{min-block-size:42px;white-space:nowrap}.overtime-controls{row-gap:10px!important}.overtime-controls button{align-self:end}.employee-detail-controls button{min-block-size:38px}
