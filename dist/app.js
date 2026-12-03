@@ -2925,6 +2925,22 @@ setTimeout(()=>{
   document.head.append(style);
 },0);
 
+/* Fallback cetak Chrome: bila opsi browser “Background graphics” dimatikan,
+   warna isi sel memang tidak diizinkan browser. Garis dan teks header tetap
+   menggunakan warna pilihan pengguna sehingga perubahan tetap terlihat. */
+setTimeout(()=>{
+  const parse=value=>{const text=String(value||'').trim(),m=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)return new Date(+m[3],+m[2]-1,+m[1]);const named=text.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)[a-z]*\s+(\d{4})$/i),months={jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11};return named?new Date(+named[3],months[named[2].toLowerCase().slice(0,3)],+named[1]):new Date('invalid');};
+  const print=()=>{
+    const search=String($('#workFilterSearch')?.value||'').trim().toLowerCase(),selected=$('#workFilterPeriod')?.value||'',period=$('#workFilterPeriod')?.selectedOptions?.[0]?.textContent||'Semua periode',category=$('#workFilterCategory')?.value||'';
+    const rows=(data.work||[]).filter(row=>{const d=parse(row[0]),key=Number.isNaN(d.getTime())?'':`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;return(!category||row[1]===category)&&(!selected||key===selected)&&(!search||row.join(' ').toLowerCase().includes(search));}).sort((a,b)=>parse(b[0])-parse(a[0])).map((row,index)=>{const d=parse(row[0]),month=Number.isNaN(d.getTime())?'—':d.toLocaleDateString('id-ID',{month:'short',year:'2-digit'});return `<tr><td>${index+1}</td><td>${esc(month)}</td><td>${esc(row[0])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td></tr>`;}).join('')||'<tr><td colspan="6">Tidak ada data sesuai filter.</td></tr>';
+    let colors={};try{colors=JSON.parse(localStorage.getItem('ops-work-print-colors')||'{}')}catch{}const color=value=>/^#[0-9a-f]{6}$/i.test(String(value||''))?value:'#c9c9c9',header=color(colors.header),title=color(colors.title),body=color(colors.body),contrast=(()=>{const hex=header.slice(1),light=(parseInt(hex.slice(0,2),16)*299+parseInt(hex.slice(2,4),16)*587+parseInt(hex.slice(4,6),16)*114)/1000;return light<145?'#ffffff':'#111111';})();
+    const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Laporan Pekerjaan</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:8.3pt Arial;color:#000}.report-title{background-color:${title}!important;border:1.2pt solid #222;padding:3mm 4mm;margin:0 0 3mm;text-align:center}h1{font-size:15pt;margin:0 0 1.4mm}p{margin:0;font-size:8.5pt}table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}tr{break-inside:avoid}th,td{border:1px solid #222;padding:1.4mm;vertical-align:top;overflow-wrap:anywhere;background-color:${body}!important}th{background-color:${header}!important;box-shadow:inset 0 0 0 999px ${header};border-color:${header}!important;outline:1px solid ${header};color:${contrast}!important;text-align:center;font-weight:700}th:nth-child(1),td:nth-child(1){width:5%;text-align:center}th:nth-child(2){width:9%}th:nth-child(3){width:12%}th:nth-child(4){width:24%}th:nth-child(5),th:nth-child(6){width:25%}@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}</style></head><body><section class="report-title"><h1>LAPORAN PEKERJAAN</h1><p><b>Periode:</b> ${esc(period)}</p></section><table><thead><tr><th>No.</th><th>Bulan</th><th>Tanggal</th><th>Judul</th><th>Detail Permasalahan</th><th>Solusi</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
+    win.document.close();setTimeout(()=>win.print(),250);
+  };
+  window.addEventListener('click',event=>{const button=event.target.closest?.('#workPrintFiltered,#printAll');if(!button)return;if(button.id==='printAll'&&!$('#work')?.classList.contains('active-page'))return;event.preventDefault();event.stopImmediatePropagation();print();},true);
+},0);
+
 /* Cetak laporan pekerjaan yang final: header tabel selalu dicetak ulang pada
    tiap halaman dan kategori tidak masuk ke dokumen cetak. */
 setTimeout(()=>{
@@ -2938,4 +2954,36 @@ setTimeout(()=>{
     win.document.close();setTimeout(()=>win.print(),250);
   };
   document.addEventListener('click',event=>{const button=event.target.closest('#workPrintFiltered,#printAll');if(!button)return;if(button.id==='printAll'&&!$('#work')?.classList.contains('active-page'))return;event.preventDefault();event.stopImmediatePropagation();printWorkFinal();},true);
+},0);
+
+/* Pelindung pasca-render: beberapa modul lama menggambar ulang tabel setelah
+   tombol/para f ditambahkan. Jalankan kebijakan akhir ini setelah setiap redraw
+   supaya tombol Hapus dan paraf hanya ada pada baris yang memang berhak. */
+setTimeout(()=>{
+  const requestRows=$('#requestRows');
+  const decorateRequests=()=>requestRows?.querySelectorAll('.request-actions').forEach(actions=>{
+    const documentButton=actions.querySelector('[data-request-document]');
+    if(!documentButton||actions.querySelector('[data-delete-request]'))return;
+    const index=Number(documentButton.dataset.requestDocument);
+    if(Number.isInteger(index))actions.insertAdjacentHTML('beforeend',`<button type="button" class="outline request-delete" data-delete-request="${index}">Hapus</button>`);
+  });
+  if(requestRows){
+    new MutationObserver(()=>requestAnimationFrame(decorateRequests)).observe(requestRows,{childList:true,subtree:true});
+    decorateRequests();
+  }
+  const temperatureRows=$('#monthlyTemperatureRows');
+  const clearRestrictedParaf=()=>{
+    const year=Number($('#monthlyYear')?.value||new Date().getFullYear()),month=Number($('#monthlyMonth')?.value||0);
+    temperatureRows?.querySelectorAll('tr[data-day]').forEach(row=>{
+      const date=new Date(year,month,Number(row.dataset.day));
+      const blocked=[0,6].includes(date.getDay())||row.classList.contains('leave-row')||row.classList.contains('holiday-row')||!!row.querySelector('.temperature-day-reason');
+      if(blocked)row.lastElementChild?.replaceChildren();
+    });
+  };
+  if(temperatureRows){
+    new MutationObserver(()=>requestAnimationFrame(clearRestrictedParaf)).observe(temperatureRows,{childList:true,subtree:true});
+    clearRestrictedParaf();
+  }
+  const colors=$('#workPrintColors');
+  if(colors&&!$('#workPrintColorNote'))colors.insertAdjacentHTML('afterend','<p id="workPrintColorNote" class="work-filter-result">Agar warna latar header ikut tercetak di Chrome, buka <b>More settings</b> lalu aktifkan <b>Background graphics</b>.</p>');
 },0);
