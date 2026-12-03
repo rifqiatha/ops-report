@@ -11,18 +11,20 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { createReadStream } = require('node:fs');
 const { URL } = require('node:url');
 const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.03-r33';
+const buildVersion = '2026.12.03-r34';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
 const maxBodyBytes = 8 * 1024 * 1024;
 const maxStateBytes = 6 * 1024 * 1024;
 const maxReceiptBytes = 2 * 1024 * 1024;
+const academyRoot = process.env.OPS_ACADEMY_PATH ? path.resolve(process.env.OPS_ACADEMY_PATH) : '';
 let scheduledSync = null;
 let syncInProgress = false;
 let sqlite = null;
@@ -68,6 +70,7 @@ async function connection() {
         await pool.query('CREATE TABLE IF NOT EXISTS internet_state (id INT PRIMARY KEY, payload LONGTEXT NOT NULL, updated_at VARCHAR(40) NOT NULL)');
         await pool.query('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id VARCHAR(100) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
         await pool.query('CREATE TABLE IF NOT EXISTS login_media (id VARCHAR(80) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
+        await pool.query('CREATE TABLE IF NOT EXISTS expense_receipts (expense_id VARCHAR(100) PRIMARY KEY, filename VARCHAR(255) NOT NULL, mime_type VARCHAR(50) NOT NULL, content LONGBLOB NOT NULL, updated_at VARCHAR(40) NOT NULL)');
         mysqlPool = pool;
       } catch (error) {
         await pool.end().catch(() => {});
@@ -83,6 +86,7 @@ async function connection() {
     sqlite.exec('CREATE TABLE IF NOT EXISTS internet_state (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
     sqlite.exec('CREATE TABLE IF NOT EXISTS reimbursement_receipts (reimbursement_id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime_type TEXT NOT NULL, content BLOB NOT NULL, updated_at TEXT NOT NULL)');
     sqlite.exec('CREATE TABLE IF NOT EXISTS login_media (id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime_type TEXT NOT NULL, content BLOB NOT NULL, updated_at TEXT NOT NULL)');
+    sqlite.exec('CREATE TABLE IF NOT EXISTS expense_receipts (expense_id TEXT PRIMARY KEY, filename TEXT NOT NULL, mime_type TEXT NOT NULL, content BLOB NOT NULL, updated_at TEXT NOT NULL)');
   }
   return sqlite;
 }
@@ -195,6 +199,72 @@ async function readReceipt(id) {
   return db.prepare('SELECT filename,mime_type,content,updated_at FROM reimbursement_receipts WHERE reimbursement_id=?').get(id) || null;
 }
 
+function expenseId(value) {
+  const id = String(value || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{7,99}$/.test(id)) throw new Error('ID catatan pengeluaran tidak valid.');
+  return id;
+}
+function expenseReceiptUpload(value) {
+  const id = expenseId(value.id), mimeType = String(value.mimeType || '').toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error('Bukti pengeluaran harus berupa JPG, PNG, atau WebP.');
+  const encoded = String(value.data || '').replace(/^data:[^;]+;base64,/, '');
+  if (!encoded || !/^[A-Za-z0-9+/=]+$/.test(encoded)) throw new Error('Bukti pengeluaran tidak valid.');
+  const content = Buffer.from(encoded, 'base64');
+  if (!content.length || content.length > maxReceiptBytes) throw new Error('Ukuran bukti maksimal 2 MB setelah dikompresi.');
+  return { id, mimeType, content, filename:path.basename(String(value.filename || 'bukti.jpg')).slice(0, 255) || 'bukti.jpg' };
+}
+async function saveExpenseReceipt(value) {
+  const receipt = expenseReceiptUpload(value), updatedAt = new Date().toISOString(), db = await connection();
+  if (useMysql) await db.execute('INSERT INTO expense_receipts (expense_id,filename,mime_type,content,updated_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE filename=VALUES(filename), mime_type=VALUES(mime_type), content=VALUES(content), updated_at=VALUES(updated_at)', [receipt.id, receipt.filename, receipt.mimeType, receipt.content, updatedAt]);
+  else db.prepare('INSERT INTO expense_receipts (expense_id,filename,mime_type,content,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(expense_id) DO UPDATE SET filename=excluded.filename, mime_type=excluded.mime_type, content=excluded.content, updated_at=excluded.updated_at').run(receipt.id, receipt.filename, receipt.mimeType, receipt.content, updatedAt);
+  return { filename:receipt.filename, updatedAt };
+}
+async function readExpenseReceipt(id) {
+  const db = await connection(), key = expenseId(id);
+  if (useMysql) { const [rows] = await db.execute('SELECT filename,mime_type,content,updated_at FROM expense_receipts WHERE expense_id=?', [key]); return rows[0] || null; }
+  return db.prepare('SELECT filename,mime_type,content,updated_at FROM expense_receipts WHERE expense_id=?').get(key) || null;
+}
+async function deleteExpenseReceipt(id) {
+  const db = await connection(), key = expenseId(id);
+  if (useMysql) await db.execute('DELETE FROM expense_receipts WHERE expense_id=?', [key]);
+  else db.prepare('DELETE FROM expense_receipts WHERE expense_id=?').run(key);
+}
+async function academyCatalog() {
+  if (!academyRoot) return { available:false, reason:'Direktori materi belum dipasang pada server.' };
+  const output = [];
+  const walk = async directory => {
+    const entries = await fs.readdir(directory, { withFileTypes:true });
+    for (const entry of entries) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.isFile()) {
+        const extension = path.extname(entry.name).toLowerCase();
+        const stat = await fs.stat(full), relative = path.relative(academyRoot, full).split(path.sep).join('/');
+        output.push({ path:relative, name:entry.name, section:relative.split('/').slice(0,-1).join(' / ') || 'Materi umum', type:extension.slice(1) || 'file', size:stat.size, updatedAt:stat.mtime.toISOString() });
+      }
+    }
+  };
+  try { await walk(academyRoot); return { available:true, files:output.sort((a,b)=>a.path.localeCompare(b.path)) }; }
+  catch (error) { return { available:false, reason:error.code === 'ENOENT' ? 'Direktori materi tidak ditemukan pada server.' : 'Katalog materi tidak dapat dibaca.' }; }
+}
+async function streamAcademyFile(request, response, relative) {
+  if (!academyRoot || !relative || relative.includes('\\0')) return text(response, 404, 'Materi tidak ditemukan.');
+  const full = path.resolve(academyRoot, relative);
+  if (!full.startsWith(`${academyRoot}${path.sep}`)) return text(response, 403, 'Akses ditolak.');
+  let stat; try { stat = await fs.stat(full); } catch { return text(response, 404, 'Materi tidak ditemukan.'); }
+  if (!stat.isFile()) return text(response, 404, 'Materi tidak ditemukan.');
+  const extension = path.extname(full).toLowerCase(), type = mime[extension] || 'application/octet-stream', range = request.headers.range;
+  if (range && ['.mp4','.webm'].includes(extension)) {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(range); if (!match) return text(response, 416, 'Rentang tidak valid.');
+    const start = Number(match[1]), end = match[2] ? Math.min(Number(match[2]), stat.size - 1) : stat.size - 1;
+    if (start >= stat.size || end < start) return text(response, 416, 'Rentang tidak valid.');
+    response.writeHead(206, { 'content-type':type, 'content-length':end-start+1, 'content-range':`bytes ${start}-${end}/${stat.size}`, 'accept-ranges':'bytes', 'cache-control':'private, max-age=300', ...securityHeaders });
+    return createReadStream(full, { start, end }).pipe(response);
+  }
+  response.writeHead(200, { 'content-type':type, 'content-length':stat.size, 'content-disposition':extension === '.pdf' ? 'inline' : `attachment; filename="${path.basename(full).replace(/["\\]/g, '')}"`, 'cache-control':'private, max-age=300', ...securityHeaders });
+  return createReadStream(full).pipe(response);
+}
+
 // Lampiran hanya sah bila nomor reimbursement-nya masih ada pada state utama.
 // Pembersihan ini sengaja tidak menyentuh tabel laporan lain atau foto yang
 // masih terhubung ke pengajuan aktif.
@@ -212,7 +282,7 @@ async function removeOrphanReceipts(reimbursements) {
 
 function safeData(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Format data aplikasi tidak valid.');
-  const modules = ['attendance', 'work', 'server', 'reimburse', 'request'];
+  const modules = ['attendance', 'work', 'server', 'reimburse', 'request', 'expenses'];
   const cleaned = {};
   for (const module of modules) {
     const rows = Array.isArray(value[module]) ? value[module] : [];
@@ -666,6 +736,17 @@ const server = http.createServer(async (request, response) => {
       response.writeHead(200, { 'content-type': receipt.mime_type, 'content-length': receipt.content.length, 'content-disposition': `inline; filename="${receipt.filename.replace(/["\\]/g, '')}"`, 'cache-control': 'private, no-store', ...securityHeaders });
       return response.end(receipt.content);
     }
+    if (requestUrl.pathname === '/api/expenses/receipt' && request.method === 'POST') return json(response, 200, { ok:true, ...(await saveExpenseReceipt(await requestBody(request))) });
+    const expenseReceiptMatch = requestUrl.pathname.match(/^\/api\/expenses\/([A-Za-z0-9_-]+)\/receipt$/);
+    if (expenseReceiptMatch && request.method === 'GET') {
+      const receipt = await readExpenseReceipt(expenseReceiptMatch[1]);
+      if (!receipt) return text(response, 404, 'Bukti belum diunggah.');
+      response.writeHead(200, { 'content-type':receipt.mime_type, 'content-length':receipt.content.length, 'content-disposition':`inline; filename="${receipt.filename.replace(/["\\]/g, '')}"`, 'cache-control':'private, no-store', ...securityHeaders });
+      return response.end(receipt.content);
+    }
+    if (expenseReceiptMatch && request.method === 'DELETE') { await deleteExpenseReceipt(expenseReceiptMatch[1]); return json(response, 200, { ok:true }); }
+    if (requestUrl.pathname === '/api/academy/catalog' && request.method === 'GET') return json(response, 200, { ok:true, ...(await academyCatalog()) });
+    if (requestUrl.pathname === '/api/academy/file' && request.method === 'GET') return streamAcademyFile(request, response, requestUrl.searchParams.get('path'));
     if (requestUrl.pathname === '/api/state' && request.method === 'GET') return json(response, 200, publicState(await readDatabase()));
     if (requestUrl.pathname === '/api/state' && request.method === 'POST') {
       const body = await requestBody(request);

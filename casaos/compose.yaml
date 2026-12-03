@@ -42,9 +42,13 @@ services:
       OPS_MYSQL_DATABASE: ${MYSQL_DATABASE:-ops_report}
       OPS_MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
       OPS_MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      OPS_ACADEMY_PATH: /academy
       PORT: 4173
     volumes:
       - ./data:/app/data
+      # Materi Oracle Academy dipasang read-only agar tidak masuk image/Git dan
+      # tidak menghabiskan memori container. Atur OPS_ACADEMY_PATH pada .env.
+      - ${OPS_ACADEMY_PATH:-./academy}:/academy:ro
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:4173/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 15s
