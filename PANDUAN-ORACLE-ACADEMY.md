@@ -30,3 +30,28 @@ Untuk pilihan kualitas, sediakan varian video yang namanya konsisten, misalnya
 `materi-144p.mp4`, `materi-720p.mp4`, dan `materi-1080p.mp4`. Aplikasi tidak
 melakukan transkode di server karena transkode 6 GB materi akan membuat CasaOS
 berat dan membutuhkan proses video terpisah.
+
+## Preview dan terjemahan
+
+PDF, video, gambar, dan teks dipreview langsung di aplikasi. Berkas tanpa
+ekstensi juga diperiksa dari isi berkasnya, sehingga PDF/video bernama `Sec 0`
+tetap dapat dibuka. Untuk preview ringan, ekspor `.docx`, `.xlsx`, dan `.pptx`
+menjadi PDF.
+
+Terjemahan teks bersifat opsional. Aplikasi tidak mengirim isi materi ke pihak
+ketiga sampai admin mengaktifkannya melalui `.env`:
+
+```env
+# Google Cloud Translation API (memerlukan API key/billing)
+OPS_ACADEMY_TRANSLATE_PROVIDER=google
+OPS_ACADEMY_TRANSLATE_KEY=isi_api_key_anda
+
+# Alternatif yang lebih privat: LibreTranslate internal
+# OPS_ACADEMY_TRANSLATE_PROVIDER=libretranslate
+# OPS_ACADEMY_TRANSLATE_URL=http://alamat-libretranslate:5000/translate
+# OPS_ACADEMY_TRANSLATE_KEY=opsional
+```
+
+Tombol terjemahan memproses maksimal 5.000 karakter per klik agar CasaOS tetap
+ringan. Subtitle video tetap menggunakan `.id.vtt` atau `.en.vtt`; aplikasi
+tidak mentranskode atau mentranskripsi video di CasaOS.

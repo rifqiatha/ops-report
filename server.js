@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.03-r39';
+const buildVersion = '2026.12.03-r40';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -25,6 +25,9 @@ const maxBodyBytes = 8 * 1024 * 1024;
 const maxStateBytes = 6 * 1024 * 1024;
 const maxReceiptBytes = 2 * 1024 * 1024;
 const academyRoot = process.env.OPS_ACADEMY_PATH ? path.resolve(process.env.OPS_ACADEMY_PATH) : '';
+const academyTranslateProvider = String(process.env.OPS_ACADEMY_TRANSLATE_PROVIDER || '').trim().toLowerCase();
+const academyTranslateUrl = String(process.env.OPS_ACADEMY_TRANSLATE_URL || '').trim();
+const academyTranslateKey = String(process.env.OPS_ACADEMY_TRANSLATE_KEY || '').trim();
 let scheduledSync = null;
 let syncInProgress = false;
 let sqlite = null;
@@ -234,6 +237,28 @@ async function deleteAllExpenseReceipts() {
   if (useMysql) { const [result] = await db.query('DELETE FROM expense_receipts'); return result.affectedRows || 0; }
   return db.prepare('DELETE FROM expense_receipts').run().changes;
 }
+const academyTypeFromExtension = extension => ({
+  '.pdf':'pdf', '.mp4':'mp4', '.webm':'webm', '.png':'png', '.jpg':'jpg', '.jpeg':'jpg', '.webp':'webp', '.gif':'gif',
+  '.txt':'txt', '.md':'md', '.csv':'csv', '.json':'json', '.html':'html', '.htm':'html', '.vtt':'vtt', '.srt':'srt',
+  '.docx':'docx', '.pptx':'pptx', '.xlsx':'xlsx'
+}[extension] || '');
+const academyMimeFromType = type => ({ pdf:'application/pdf', mp4:'video/mp4', webm:'video/webm', png:'image/png', jpg:'image/jpeg', webp:'image/webp', gif:'image/gif', txt:'text/plain; charset=utf-8', md:'text/markdown; charset=utf-8', csv:'text/csv; charset=utf-8', json:'application/json; charset=utf-8', html:'text/html; charset=utf-8', vtt:'text/vtt; charset=utf-8', srt:'text/plain; charset=utf-8' }[type] || 'application/octet-stream');
+async function academyFileType(full, filename = '') {
+  const known = academyTypeFromExtension(path.extname(filename || full).toLowerCase());
+  if (known) return known;
+  let probe;
+  try { const file = await fs.open(full, 'r'); try { probe = Buffer.alloc(8192); const read = await file.read(probe, 0, probe.length, 0); probe = probe.subarray(0, read.bytesRead); } finally { await file.close(); } } catch { return 'file'; }
+  if (probe.subarray(0,5).toString('ascii') === '%PDF-') return 'pdf';
+  if (probe.length > 12 && probe.subarray(4,8).toString('ascii') === 'ftyp') return 'mp4';
+  if (probe.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]))) return 'webm';
+  if (probe.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))) return 'png';
+  if (probe.subarray(0,3).equals(Buffer.from([0xff,0xd8,0xff]))) return 'jpg';
+  if (probe.subarray(0,6).toString('ascii').startsWith('GIF8')) return 'gif';
+  if (probe.subarray(0,4).toString('ascii') === 'RIFF' && probe.subarray(8,12).toString('ascii') === 'WEBP') return 'webp';
+  const sample = probe.toString('utf8').replace(/^\uFEFF/, ''), printable = [...sample].filter(char => /[\t\n\r\x20-\x7e]/.test(char)).length;
+  if (sample && printable / sample.length > .9) return /^\s*<!doctype html|^\s*<html/i.test(sample) ? 'html' : 'txt';
+  return 'file';
+}
 async function academyCatalog() {
   if (!academyRoot) return { available:false, reason:'Direktori materi belum dipasang pada server.' };
   const output = [];
@@ -243,9 +268,8 @@ async function academyCatalog() {
       const full = path.join(directory, entry.name);
       if (entry.isDirectory()) await walk(full);
       else if (entry.isFile()) {
-        const extension = path.extname(entry.name).toLowerCase();
         const stat = await fs.stat(full), relative = path.relative(academyRoot, full).split(path.sep).join('/');
-        output.push({ path:relative, name:entry.name, section:relative.split('/').slice(0,-1).join(' / ') || 'Materi umum', type:extension.slice(1) || 'file', size:stat.size, updatedAt:stat.mtime.toISOString() });
+        output.push({ path:relative, name:entry.name, section:relative.split('/').slice(0,-1).join(' / ') || 'Materi umum', type:await academyFileType(full, entry.name), size:stat.size, updatedAt:stat.mtime.toISOString() });
       }
     }
   };
@@ -258,16 +282,42 @@ async function streamAcademyFile(request, response, relative) {
   if (!full.startsWith(`${academyRoot}${path.sep}`)) return text(response, 403, 'Akses ditolak.');
   let stat; try { stat = await fs.stat(full); } catch { return text(response, 404, 'Materi tidak ditemukan.'); }
   if (!stat.isFile()) return text(response, 404, 'Materi tidak ditemukan.');
-  const extension = path.extname(full).toLowerCase(), type = mime[extension] || 'application/octet-stream', range = request.headers.range;
-  if (range && ['.mp4','.webm'].includes(extension)) {
+  const academyType = await academyFileType(full), type = academyMimeFromType(academyType), range = request.headers.range;
+  if (range && ['mp4','webm'].includes(academyType)) {
     const match = /^bytes=(\d+)-(\d*)$/.exec(range); if (!match) return text(response, 416, 'Rentang tidak valid.');
     const start = Number(match[1]), end = match[2] ? Math.min(Number(match[2]), stat.size - 1) : stat.size - 1;
     if (start >= stat.size || end < start) return text(response, 416, 'Rentang tidak valid.');
     response.writeHead(206, { 'content-type':type, 'content-length':end-start+1, 'content-range':`bytes ${start}-${end}/${stat.size}`, 'accept-ranges':'bytes', 'cache-control':'private, max-age=300', ...securityHeaders });
     return createReadStream(full, { start, end }).pipe(response);
   }
-  response.writeHead(200, { 'content-type':type, 'content-length':stat.size, 'content-disposition':extension === '.pdf' ? 'inline' : `attachment; filename="${path.basename(full).replace(/["\\]/g, '')}"`, 'cache-control':'private, max-age=300', ...securityHeaders });
+  const previewable = ['pdf','mp4','webm','png','jpg','webp','gif','txt','md','csv','json','html'].includes(academyType);
+  response.writeHead(200, { 'content-type':type, 'content-length':stat.size, 'content-disposition':previewable ? 'inline' : `attachment; filename="${path.basename(full).replace(/["\\]/g, '')}"`, 'cache-control':'private, max-age=300', ...securityHeaders });
   return createReadStream(full).pipe(response);
+}
+
+async function translateAcademyText(value) {
+  const textValue = String(value?.text || '').trim(), target = String(value?.target || 'id').toLowerCase(), source = String(value?.source || 'auto').toLowerCase();
+  if (!textValue) throw new Error('Teks yang akan diterjemahkan kosong.');
+  if (!['id','en'].includes(target) || !['auto','id','en'].includes(source)) throw new Error('Pilihan bahasa tidak didukung.');
+  if (textValue.length > 5000) throw new Error('Terjemahan maksimal 5.000 karakter per permintaan.');
+  if (!academyTranslateProvider) return { ok:false, configured:false, error:'Penerjemah belum dikonfigurasi oleh administrator.' };
+  const signal = AbortSignal.timeout(12000); let response;
+  if (academyTranslateProvider === 'google') {
+    if (!academyTranslateKey) return { ok:false, configured:false, error:'Kunci Google Cloud Translate belum diisi di server.' };
+    const endpoint = academyTranslateUrl || `https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(academyTranslateKey)}`;
+    response = await fetch(endpoint, { method:'POST', signal, headers:{'content-type':'application/json'}, body:JSON.stringify({q:textValue,source:source === 'auto' ? undefined : source,target,format:'text'}) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.data?.translations?.[0]?.translatedText) throw new Error('Google Cloud Translate tidak dapat menerjemahkan teks saat ini.');
+    return { ok:true, configured:true, translatedText:result.data.translations[0].translatedText, provider:'Google Cloud Translate' };
+  }
+  if (academyTranslateProvider === 'libretranslate') {
+    if (!academyTranslateUrl) return { ok:false, configured:false, error:'Alamat LibreTranslate belum diisi di server.' };
+    response = await fetch(academyTranslateUrl, { method:'POST', signal, headers:{'content-type':'application/json'}, body:JSON.stringify({q:textValue,source,target,format:'text',api_key:academyTranslateKey || undefined}) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.translatedText) throw new Error('LibreTranslate tidak dapat menerjemahkan teks saat ini.');
+    return { ok:true, configured:true, translatedText:result.translatedText, provider:'LibreTranslate' };
+  }
+  return { ok:false, configured:false, error:'Provider penerjemah tidak dikenal.' };
 }
 
 // Lampiran hanya sah bila nomor reimbursement-nya masih ada pada state utama.
@@ -753,6 +803,7 @@ const server = http.createServer(async (request, response) => {
     if (expenseReceiptMatch && request.method === 'DELETE') { await deleteExpenseReceipt(expenseReceiptMatch[1]); return json(response, 200, { ok:true }); }
     if (requestUrl.pathname === '/api/academy/catalog' && request.method === 'GET') return json(response, 200, { ok:true, ...(await academyCatalog()) });
     if (requestUrl.pathname === '/api/academy/file' && request.method === 'GET') return streamAcademyFile(request, response, requestUrl.searchParams.get('path'));
+    if (requestUrl.pathname === '/api/academy/translate' && request.method === 'POST') return json(response, 200, await translateAcademyText(await requestBody(request)));
     if (requestUrl.pathname === '/api/state' && request.method === 'GET') return json(response, 200, publicState(await readDatabase()));
     if (requestUrl.pathname === '/api/state' && request.method === 'POST') {
       const body = await requestBody(request);

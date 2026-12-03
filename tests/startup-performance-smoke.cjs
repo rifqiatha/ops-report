@@ -42,7 +42,7 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   assert.equal(sidebarScroll.navOverflow, 'visible', 'navigation must not trap lower menu in a nested scrollbar');
 
   const assetHeaders = await page.evaluate(async () => {
-    const response = await fetch('app.js?v=20261203-r39', { cache: 'no-store' });
+    const response = await fetch('app.js?v=20261203-r40', { cache: 'no-store' });
     return response.headers.get('cache-control') || '';
   });
   assert.match(assetHeaders, /immutable/, 'versioned JavaScript must be cacheable');
