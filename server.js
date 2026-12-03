@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.03-r34';
+const buildVersion = '2026.12.03-r35';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -229,6 +229,11 @@ async function deleteExpenseReceipt(id) {
   if (useMysql) await db.execute('DELETE FROM expense_receipts WHERE expense_id=?', [key]);
   else db.prepare('DELETE FROM expense_receipts WHERE expense_id=?').run(key);
 }
+async function deleteAllExpenseReceipts() {
+  const db = await connection();
+  if (useMysql) { const [result] = await db.query('DELETE FROM expense_receipts'); return result.affectedRows || 0; }
+  return db.prepare('DELETE FROM expense_receipts').run().changes;
+}
 async function academyCatalog() {
   if (!academyRoot) return { available:false, reason:'Direktori materi belum dipasang pada server.' };
   const output = [];
@@ -248,7 +253,7 @@ async function academyCatalog() {
   catch (error) { return { available:false, reason:error.code === 'ENOENT' ? 'Direktori materi tidak ditemukan pada server.' : 'Katalog materi tidak dapat dibaca.' }; }
 }
 async function streamAcademyFile(request, response, relative) {
-  if (!academyRoot || !relative || relative.includes('\\0')) return text(response, 404, 'Materi tidak ditemukan.');
+  if (!academyRoot || !relative || relative.includes('\0')) return text(response, 404, 'Materi tidak ditemukan.');
   const full = path.resolve(academyRoot, relative);
   if (!full.startsWith(`${academyRoot}${path.sep}`)) return text(response, 403, 'Akses ditolak.');
   let stat; try { stat = await fs.stat(full); } catch { return text(response, 404, 'Materi tidak ditemukan.'); }
@@ -695,7 +700,7 @@ function publicState(database) {
   };
 }
 
-const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4' };
+const mime = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.vtt': 'text/vtt; charset=utf-8', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 async function staticFile(requestUrl, response) {
   const decoded = decodeURIComponent(requestUrl.pathname === '/' ? '/index.html' : requestUrl.pathname);
   const filePath = path.resolve(root, `.${decoded}`);
@@ -737,6 +742,7 @@ const server = http.createServer(async (request, response) => {
       return response.end(receipt.content);
     }
     if (requestUrl.pathname === '/api/expenses/receipt' && request.method === 'POST') return json(response, 200, { ok:true, ...(await saveExpenseReceipt(await requestBody(request))) });
+    if (requestUrl.pathname === '/api/expenses/receipts' && request.method === 'DELETE') return json(response, 200, { ok:true, deleted:await deleteAllExpenseReceipts() });
     const expenseReceiptMatch = requestUrl.pathname.match(/^\/api\/expenses\/([A-Za-z0-9_-]+)\/receipt$/);
     if (expenseReceiptMatch && request.method === 'GET') {
       const receipt = await readExpenseReceipt(expenseReceiptMatch[1]);
