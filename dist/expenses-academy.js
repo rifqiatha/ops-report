@@ -11,7 +11,15 @@
   const url=file=>`/api/academy/file?path=${encodeURIComponent(file.path)}`;
   const name=v=>String(v||'').replace(/&quot;?/gi,'"').replace(/&amp;/gi,'&');
   data.expenses=Array.isArray(data.expenses)?data.expenses:[];
-  if(!nav.querySelector('[data-page="expenses"]'))nav.insertAdjacentHTML('beforeend','<button class="nav" data-page="expenses"><i>Rp</i>Catatan pengeluaran</button><button class="nav" data-page="academy"><i>▣</i>Oracle Academy</button>');
+  /* The legacy script reorganises its original buttons into folders. Keep
+     these workspaces in an explicit group so they cannot vanish below it. */
+  if(!nav.querySelector('[data-page="expenses"]')){
+    const extra=document.createElement('section');
+    extra.className='sidebar-extra-menu';
+    extra.setAttribute('aria-label','Menu pribadi');
+    extra.innerHTML='<p class="sidebar-extra-label">MENU PRIBADI</p><button class="nav" data-page="expenses"><i>Rp</i><span>Catatan pengeluaran</span></button><button class="nav" data-page="academy"><i>▣</i><span>Oracle Academy</span></button>';
+    nav.append(extra);
+  }
   main.insertAdjacentHTML('beforeend',`<section id="expenses" class="page report-page"><div class="section-title"><div><h3>Catatan pengeluaran</h3><p>Catat transaksi pribadi beserta foto struk atau bukti transfer.</p></div><div class="expense-page-actions"><div class="expense-bulk-actions"><button class="delete-row" id="expenseDeleteAll">Hapus semua catatan</button><button class="outline" id="expenseDeleteProofs">Hapus semua bukti</button></div><button class="primary" id="expenseAdd">+ Catat pengeluaran</button></div></div><div id="expenseSummary" class="expense-summary"></div><div id="expenseBreakdown" class="expense-breakdown"></div><div class="filter"><label>Bulan<select id="expenseMonth"></select></label><input id="expenseSearch" class="search" placeholder="Cari kategori, keterangan, atau toko"></div><div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th>Tempat</th><th>Nominal</th><th>Bukti</th><th>Aksi</th></tr></thead><tbody id="expenseRows"></tbody></table></div></section><section id="academy" class="page report-page"><div class="section-title"><div><h3>Oracle Academy</h3><p>Perpustakaan materi lokal yang tersusun per program dan section.</p></div><button class="outline" id="academyReload">Muat ulang katalog</button></div><div id="academyWorkspace" class="academy-empty">Katalog materi belum dimuat.</div></section>`);
   const week=v=>{const d=new Date(`${v}T00:00:00`);d.setDate(d.getDate()+3-(d.getDay()+6)%7);const y=new Date(d.getFullYear(),0,4);return `${d.getFullYear()}-${Math.round((d-y)/604800000)}`;};
   const filtered=()=>{const month=$('#expenseMonth').value,query=$('#expenseSearch').value.toLowerCase();return data.expenses.filter(r=>(!month||dateKey(r[1])===month)&&(!query||r.slice(2,6).join(' ').toLowerCase().includes(query)));};

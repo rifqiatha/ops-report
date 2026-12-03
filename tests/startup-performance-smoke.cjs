@@ -25,8 +25,24 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   assert.equal(xlsxRequests.length, 0, 'XLSX must not load until a file import is requested');
   assert.equal(await page.locator('#monthlyDetailedDocument').count(), 0, 'monthly document must remain lazy on dashboard');
 
+  /* Extra workspaces must survive the legacy sidebar regrouping and open
+     without requiring a full reload. */
+  assert.equal(await page.locator('.sidebar-extra-menu [data-page="expenses"]').count(), 1, 'expense menu must be present');
+  assert.equal(await page.locator('.sidebar-extra-menu [data-page="academy"]').count(), 1, 'academy menu must be present');
+  await page.locator('.sidebar-extra-menu [data-page="expenses"]').click();
+  await page.waitForFunction(() => document.querySelector('#expenses')?.classList.contains('active-page'));
+  await page.locator('.sidebar-extra-menu [data-page="academy"]').click();
+  await page.waitForFunction(() => document.querySelector('#academy')?.classList.contains('active-page'));
+  assert.equal(await page.locator('#academyWorkspace').count(), 1, 'academy workspace must remain available');
+  const sidebarScroll = await page.locator('.sidebar').evaluate(node => {
+    const css = getComputedStyle(node);
+    return { overflowY: css.overflowY, navOverflow: getComputedStyle(node.querySelector('nav')).overflowY };
+  });
+  assert.match(sidebarScroll.overflowY, /(auto|scroll)/, 'sidebar must have one usable scrollbar');
+  assert.equal(sidebarScroll.navOverflow, 'visible', 'navigation must not trap lower menu in a nested scrollbar');
+
   const assetHeaders = await page.evaluate(async () => {
-    const response = await fetch('app.js?v=20261203-r37', { cache: 'no-store' });
+    const response = await fetch('app.js?v=20261203-r39', { cache: 'no-store' });
     return response.headers.get('cache-control') || '';
   });
   assert.match(assetHeaders, /immutable/, 'versioned JavaScript must be cacheable');
