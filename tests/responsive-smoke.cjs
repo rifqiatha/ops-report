@@ -80,11 +80,11 @@ async function ready(page) {
   assert.equal(serverFilter.controlCount, 3, `server filter controls: ${JSON.stringify(serverFilter)}`);
   assert.equal(serverFilter.clipped, false, `server filter is clipped: ${JSON.stringify(serverFilter)}`);
   assert.equal(serverFilter.overflow, false, 'server filter horizontal overflow');
-  await tablet.evaluate(() => show('monthly'));
+  await tablet.evaluate(() => show('server'));
   await tablet.waitForTimeout(120);
   const monthlyActions = await tablet.evaluate(() => {
-    const title = document.querySelector('#monthly .section-title').getBoundingClientRect();
-    const controls = [...document.querySelectorAll('#monthlyRoom,#monthlyPrint,[data-universal-upload="monthly"]')]
+    const title = document.querySelector('#temperatureReportSettings').getBoundingClientRect();
+    const controls = [...document.querySelectorAll('#temperatureReportSettings #monthlyRoom,#temperatureReportSettings #monthlyPrint')]
       .map(node => node.getBoundingClientRect());
     return {
       count: controls.length,
@@ -92,9 +92,9 @@ async function ready(page) {
       overflow: document.documentElement.scrollWidth > innerWidth
     };
   });
-  assert(monthlyActions.count >= 2, `monthly controls missing: ${JSON.stringify(monthlyActions)}`);
-  assert.equal(monthlyActions.clipped, false, `monthly actions are clipped: ${JSON.stringify(monthlyActions)}`);
-  assert.equal(monthlyActions.overflow, false, 'monthly actions horizontal overflow');
+  assert(monthlyActions.count >= 2, `temperature controls missing: ${JSON.stringify(monthlyActions)}`);
+  assert.equal(monthlyActions.clipped, false, `temperature controls are clipped: ${JSON.stringify(monthlyActions)}`);
+  assert.equal(monthlyActions.overflow, false, 'temperature controls horizontal overflow');
   await tablet.evaluate(() => show('attendance'));
   await tablet.waitForTimeout(120);
   assert.equal(await tablet.locator('#attendancePrint').count(), 1, 'attendance print button must be available');

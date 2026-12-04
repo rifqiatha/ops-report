@@ -17,11 +17,13 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.04-r42';
+const buildVersion = '2026.12.04-r43';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
-const maxBodyBytes = 8 * 1024 * 1024;
+// Login media is kept in MySQL LONGBLOB. Keep a generous transport limit,
+// but never accept an unbounded request that could exhaust the CasaOS host.
+const maxBodyBytes = 64 * 1024 * 1024;
 const maxStateBytes = 6 * 1024 * 1024;
 const maxReceiptBytes = 2 * 1024 * 1024;
 const academyRoot = process.env.OPS_ACADEMY_PATH ? path.resolve(process.env.OPS_ACADEMY_PATH) : '';
@@ -188,7 +190,7 @@ function loginMediaUpload(value) {
   const id=loginMediaId(value.id),mimeType=String(value.mimeType||'').toLowerCase();
   if(!['image/jpeg','image/png','image/webp','video/mp4','video/webm'].includes(mimeType))throw new Error('Format media login tidak diizinkan.');
   const encoded=String(value.data||'').replace(/^data:[^;]+;base64,/, '');if(!encoded||!/^[A-Za-z0-9+/=]+$/.test(encoded))throw new Error('Data media login tidak valid.');
-  const content=Buffer.from(encoded,'base64'),maxBytes=mimeType.startsWith('video/')?5*1024*1024:2*1024*1024;if(!content.length||content.length>maxBytes)throw new Error(mimeType.startsWith('video/')?'Ukuran video maksimal 5 MB.':'Ukuran foto maksimal 2 MB.');
+  const content=Buffer.from(encoded,'base64'),maxBytes=40*1024*1024;if(!content.length||content.length>maxBytes)throw new Error('Ukuran media maksimal 40 MB agar penyimpanan database dan server tetap aman.');
   return{id,mimeType,content,filename:path.basename(String(value.filename||'background')).slice(0,255)||'background'};
 }
 async function listLoginMedia(){const db=await connection(),rows=useMysql?(await db.query('SELECT id,filename,mime_type,updated_at FROM login_media ORDER BY updated_at ASC'))[0]:db.prepare('SELECT id,filename,mime_type,updated_at FROM login_media ORDER BY updated_at ASC').all();return rows.map(row=>({id:row.id,filename:row.filename,mimeType:row.mime_type,updatedAt:row.updated_at,url:`/api/login-media/${encodeURIComponent(row.id)}`}));}
