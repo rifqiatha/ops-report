@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.05-r47';
+const buildVersion = '2026.12.05-r48';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -27,6 +27,7 @@ const maxBodyBytes = 64 * 1024 * 1024;
 const maxStateBytes = 6 * 1024 * 1024;
 const maxReceiptBytes = 2 * 1024 * 1024;
 const academyRoot = process.env.OPS_ACADEMY_PATH ? path.resolve(process.env.OPS_ACADEMY_PATH) : '';
+let academyCatalogCache = { root:'', loadedAt:0, result:null };
 const academyTranslateProvider = String(process.env.OPS_ACADEMY_TRANSLATE_PROVIDER || '').trim().toLowerCase();
 const academyTranslateUrl = String(process.env.OPS_ACADEMY_TRANSLATE_URL || '').trim();
 const academyTranslateKey = String(process.env.OPS_ACADEMY_TRANSLATE_KEY || '').trim();
@@ -265,8 +266,9 @@ async function academyFileType(full, filename = '') {
   if (sample && printable / sample.length > .9) return /^\s*<!doctype html|^\s*<html/i.test(sample) ? 'html' : 'txt';
   return 'file';
 }
-async function academyCatalog() {
+async function academyCatalog(force = false) {
   if (!academyRoot) return { available:false, reason:'Direktori materi belum dipasang pada server.' };
+  if (!force && academyCatalogCache.root === academyRoot && academyCatalogCache.result && Date.now() - academyCatalogCache.loadedAt < 60_000) return academyCatalogCache.result;
   const output = [];
   const walk = async directory => {
     const entries = await fs.readdir(directory, { withFileTypes:true });
@@ -279,7 +281,12 @@ async function academyCatalog() {
       }
     }
   };
-  try { await walk(academyRoot); return { available:true, files:output.sort((a,b)=>a.path.localeCompare(b.path)) }; }
+  try {
+    await walk(academyRoot);
+    const result = { available:true, files:output.sort((a,b)=>a.path.localeCompare(b.path)) };
+    academyCatalogCache = { root:academyRoot, loadedAt:Date.now(), result };
+    return result;
+  }
   catch (error) { return { available:false, reason:error.code === 'ENOENT' ? 'Direktori materi tidak ditemukan pada server.' : 'Katalog materi tidak dapat dibaca.' }; }
 }
 async function streamAcademyFile(request, response, relative) {
@@ -818,7 +825,7 @@ const server = http.createServer(async (request, response) => {
       return response.end(receipt.content);
     }
     if (expenseReceiptMatch && request.method === 'DELETE') { await deleteExpenseReceipt(expenseReceiptMatch[1]); return json(response, 200, { ok:true }); }
-    if (requestUrl.pathname === '/api/academy/catalog' && request.method === 'GET') return json(response, 200, { ok:true, ...(await academyCatalog()) });
+    if (requestUrl.pathname === '/api/academy/catalog' && request.method === 'GET') return json(response, 200, { ok:true, ...(await academyCatalog(requestUrl.searchParams.get('refresh') === '1')) });
     if (requestUrl.pathname === '/api/academy/file' && request.method === 'GET') return streamAcademyFile(request, response, requestUrl.searchParams.get('path'));
     if (requestUrl.pathname === '/api/academy/translate/status' && request.method === 'GET') return json(response, 200, academyTranslationStatus());
     if (requestUrl.pathname === '/api/academy/translate' && request.method === 'POST') return json(response, 200, await translateAcademyText(await requestBody(request)));
