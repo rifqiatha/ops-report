@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.05-r46';
+const buildVersion = '2026.12.05-r47';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -324,6 +324,17 @@ async function translateAcademyText(value) {
     return { ok:true, configured:true, translatedText:result.translatedText, provider:'LibreTranslate' };
   }
   return { ok:false, configured:false, error:'Provider penerjemah tidak dikenal.' };
+}
+
+function academyTranslationStatus() {
+  const provider = academyTranslateProvider === 'google' ? 'Google Cloud Translate' : academyTranslateProvider === 'libretranslate' ? 'LibreTranslate' : '';
+  const configured = (academyTranslateProvider === 'google' && Boolean(academyTranslateKey)) || (academyTranslateProvider === 'libretranslate' && Boolean(academyTranslateUrl));
+  return {
+    ok: true,
+    configured,
+    provider: configured ? provider : null,
+    message: configured ? `Penerjemah ${provider} siap digunakan.` : 'Penerjemah belum dikonfigurasi oleh administrator.'
+  };
 }
 
 // Lampiran hanya sah bila nomor reimbursement-nya masih ada pada state utama.
@@ -809,6 +820,7 @@ const server = http.createServer(async (request, response) => {
     if (expenseReceiptMatch && request.method === 'DELETE') { await deleteExpenseReceipt(expenseReceiptMatch[1]); return json(response, 200, { ok:true }); }
     if (requestUrl.pathname === '/api/academy/catalog' && request.method === 'GET') return json(response, 200, { ok:true, ...(await academyCatalog()) });
     if (requestUrl.pathname === '/api/academy/file' && request.method === 'GET') return streamAcademyFile(request, response, requestUrl.searchParams.get('path'));
+    if (requestUrl.pathname === '/api/academy/translate/status' && request.method === 'GET') return json(response, 200, academyTranslationStatus());
     if (requestUrl.pathname === '/api/academy/translate' && request.method === 'POST') return json(response, 200, await translateAcademyText(await requestBody(request)));
     if (requestUrl.pathname === '/api/state' && request.method === 'GET') return json(response, 200, publicState(await readDatabase()));
     if (requestUrl.pathname === '/api/state' && request.method === 'POST') {
