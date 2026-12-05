@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.05-r50';
+const buildVersion = '2026.12.05-r51';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -316,7 +316,9 @@ async function translateAcademyText(value) {
   if (!academyTranslateProvider) return { ok:false, configured:false, error:'Penerjemah belum dikonfigurasi oleh administrator.' };
   // The local translator can be slower on an ARM device while loading or
   // translating a long PDF excerpt. This is asynchronous and never blocks UI.
-  const signal = AbortSignal.timeout(academyTranslateProvider === 'libretranslate' ? 45000 : 12000); let response;
+  // LibreTranslate runs locally on the CasaOS ARM host. Requests are kept
+  // intentionally small by the browser, but model warm-up can take a while.
+  const signal = AbortSignal.timeout(academyTranslateProvider === 'libretranslate' ? 120000 : 12000); let response;
   if (academyTranslateProvider === 'google') {
     if (!academyTranslateKey) return { ok:false, configured:false, error:'Kunci Google Cloud Translate belum diisi di server.' };
     const endpoint = academyTranslateUrl || `https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(academyTranslateKey)}`;

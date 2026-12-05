@@ -94,7 +94,7 @@
   const pdfJs=async()=>{const library=await (window.__academyPdfJs||(window.__academyPdfJs=import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs')));if(!library.GlobalWorkerOptions.workerSrc)library.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';return library;};
   const chunks=text=>{const out=[];let rest=String(text||'').replace(/\s+\n/g,'\n').trim();while(rest){let at=Math.min(rest.length,4400);if(at<rest.length){const cut=Math.max(rest.lastIndexOf('\n',at),rest.lastIndexOf('. ',at),rest.lastIndexOf(' ',at));if(cut>1000)at=cut+1;}out.push(rest.slice(0,at).trim());rest=rest.slice(at).trim();}return out.filter(Boolean);};
   const translatePdf=async(card,iframe)=>{const button=card.querySelector('[data-academy-pdf-translate]'),status=card.querySelector('.academy-pdf-status'),output=card.querySelector('.academy-pdf-translation');button.disabled=true;output.hidden=false;output.textContent='Menyiapkan teks PDF…';try{const source=iframe.src.replace(/#.*/,''),buffer=await fetch(source,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('PDF tidak dapat diambil.');return r.arrayBuffer();}),pdf=await (await pdfJs()).getDocument({data:new Uint8Array(buffer),disableWorker:true}).promise;let text='';for(let index=1;index<=pdf.numPages;index++){status.textContent=`Membaca halaman ${index} dari ${pdf.numPages}…`;const page=await pdf.getPage(index),content=await page.getTextContent();text+=`\n\n${content.items.map(item=>item.str).join(' ')}`;}const parts=chunks(text);if(!parts.length)throw new Error('PDF ini berupa hasil pindai tanpa teks yang dapat diekstrak.');let translated=[];for(let index=0;index<parts.length;index++){status.textContent=`Menerjemahkan bagian ${index+1} dari ${parts.length}…`;const result=await fetch('/api/academy/translate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:parts[index],source:'en',target:'id'})}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||'Penerjemahan tidak tersedia.');return body;});translated.push(result.translatedText);}output.textContent=translated.join('\n\n');status.textContent='Terjemahan Bahasa Indonesia siap. Terjemahan dapat berbeda sedikit dari tata letak PDF asli.';button.textContent='Terjemahkan ulang';}catch(error){output.textContent='';output.hidden=true;status.textContent=`Tidak dapat menerjemahkan PDF: ${error.message}`;}finally{button.disabled=false;}};
-  const enhancePdf=root=>{compactNames(root);root?.querySelectorAll('.academy-pdf').forEach(iframe=>{if(iframe.dataset.translateReady)return;iframe.dataset.translateReady='1';const card=document.createElement('section');card.className='academy-pdf-translate';card.innerHTML='<div><b>Terjemahan materi</b><small>Ekstrak teks PDF dan tampilkan Bahasa Indonesia tanpa mengubah file asli.</small></div><button type="button" class="outline" data-academy-pdf-translate>Terjemahkan ke Bahasa Indonesia</button><p class="academy-pdf-status"></p><pre class="academy-pdf-translation" hidden></pre>';iframe.after(card);card.querySelector('button').onclick=()=>translatePdf(card,iframe);});};
+  const enhancePdf=root=>{compactNames(root);root?.querySelectorAll('.academy-pdf').forEach(iframe=>{if(iframe.dataset.translateReady)return;iframe.dataset.translateReady='1';const card=document.createElement('section');card.className='academy-pdf-translate';card.innerHTML='<div><b>Terjemahan materi</b><small>Ekstrak teks PDF dan tampilkan Bahasa Indonesia tanpa mengubah file asli.</small></div><button type="button" class="outline" data-academy-pdf-translate>Terjemahkan ke Bahasa Indonesia</button><p class="academy-pdf-status"></p><div class="academy-pdf-translation" hidden></div>';iframe.after(card);card.querySelector('button').onclick=()=>translatePdf(card,iframe);});};
   const workspace=document.querySelector('#academyWorkspace');if(workspace)new MutationObserver(()=>queueMicrotask(()=>enhancePdf(workspace))).observe(workspace,{childList:true,subtree:true});
   enhancePdf(workspace);
 })();
@@ -117,14 +117,51 @@
     });
   };
   const pdfJs=async()=>{const library=await (window.__academyPdfJs||(window.__academyPdfJs=import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs')));if(!library.GlobalWorkerOptions.workerSrc)library.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';return library;};
-  const splitText=text=>{
-    const list=[]; let remaining=String(text||'').replace(/\s+\n/g,'\n').trim();
+  const splitText=(text,limit=850)=>{
+    const list=[]; let remaining=String(text||'').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
     while(remaining){
-      let end=Math.min(remaining.length,4400);
-      if(end<remaining.length){ const cut=Math.max(remaining.lastIndexOf('\n',end),remaining.lastIndexOf('. ',end),remaining.lastIndexOf(' ',end)); if(cut>1000) end=cut+1; }
+      let end=Math.min(remaining.length,limit);
+      if(end<remaining.length){
+        const cut=Math.max(remaining.lastIndexOf('\n',end),remaining.lastIndexOf('. ',end),remaining.lastIndexOf('? ',end),remaining.lastIndexOf('! ',end),remaining.lastIndexOf(' ',end));
+        if(cut>Math.min(180,Math.floor(limit*.35))) end=cut+1;
+      }
       list.push(remaining.slice(0,end).trim()); remaining=remaining.slice(end).trim();
     }
     return list.filter(Boolean);
+  };
+  const textFromPage=content=>{
+    const lines=[]; let words=[], lastY=null;
+    for(const item of content.items||[]){
+      const value=String(item?.str||'').trim(); if(!value) continue;
+      const y=Math.round(Number(item?.transform?.[5]||0));
+      if(words.length&&lastY!==null&&Math.abs(y-lastY)>3){ lines.push(words.join(' ')); words=[]; }
+      words.push(value); lastY=y;
+    }
+    if(words.length) lines.push(words.join(' '));
+    return lines.join('\n').replace(/[ \t]+\n/g,'\n').trim();
+  };
+  const pause=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds));
+  const requestTranslation=async(text,attempt=0)=>{
+    try{
+      const response=await fetch('/api/academy/translate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text,source:'en',target:'id'})});
+      const body=await response.json().catch(()=>({}));
+      if(!response.ok||!body.ok) throw new Error(body.error||'Penerjemahan tidak tersedia.');
+      return body.translatedText;
+    }catch(error){
+      if(attempt<1&&/timeout|aborted|network|fetch/i.test(String(error?.message||''))){ await pause(1800); return requestTranslation(text,attempt+1); }
+      throw error;
+    }
+  };
+  const renderTranslation=(output,translated)=>{
+    output.replaceChildren();
+    let currentPage=0, section=null;
+    for(const entry of translated){
+      if(entry.page!==currentPage){
+        currentPage=entry.page; section=document.createElement('section'); section.className='academy-translation-page';
+        const heading=document.createElement('h4'); heading.textContent=`Halaman ${currentPage}`; section.append(heading); output.append(section);
+      }
+      const paragraph=document.createElement('p'); paragraph.textContent=entry.text; section.append(paragraph);
+    }
   };
   const translate=async(card,iframe)=>{
     const button=card.querySelector('[data-academy-pdf-translate]');
@@ -137,23 +174,23 @@
       const response=await fetch(iframe.src.replace(/#.*/,''),{cache:'no-store'});
       if(!response.ok) throw new Error('PDF tidak dapat diambil.');
       const pdf=await (await pdfJs()).getDocument({data:new Uint8Array(await response.arrayBuffer()),disableWorker:true}).promise;
-      let text='';
+      const entries=[];
       for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
         status.textContent=`Membaca halaman ${pageNumber} dari ${pdf.numPages}...`;
         const page=await pdf.getPage(pageNumber), content=await page.getTextContent();
-        text+=`\n\n${content.items.map(item=>item.str).join(' ')}`;
+        const pageText=textFromPage(content);
+        splitText(pageText).forEach((text,part)=>entries.push({page:pageNumber,part:part+1,text}));
+        await pause(0);
       }
-      const parts=splitText(text);
-      if(!parts.length) throw new Error('PDF ini berupa hasil pindai tanpa teks yang dapat diekstrak.');
+      if(!entries.length) throw new Error('PDF ini berupa hasil pindai tanpa teks yang dapat diekstrak.');
       const translated=[];
-      for(let index=0;index<parts.length;index++){
-        status.textContent=`Menerjemahkan bagian ${index+1} dari ${parts.length}...`;
-        const result=await fetch('/api/academy/translate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:parts[index],source:'en',target:'id'})}).then(async response=>{
-          const body=await response.json(); if(!response.ok||!body.ok) throw new Error(body.error||'Penerjemahan tidak tersedia.'); return body;
-        });
-        translated.push(result.translatedText);
+      for(let index=0;index<entries.length;index++){
+        const entry=entries[index];
+        status.textContent=`Menerjemahkan halaman ${entry.page}, bagian ${entry.part} (${index+1}/${entries.length})...`;
+        translated.push({page:entry.page,text:await requestTranslation(entry.text)});
+        await pause(120);
       }
-      output.textContent=translated.join('\n\n');
+      renderTranslation(output,translated);
       status.textContent='Terjemahan Bahasa Indonesia siap. File PDF asli tidak diubah.';
       button.textContent='Terjemahkan ulang';
     }catch(error){ output.textContent=''; output.hidden=true; status.textContent=`Tidak dapat menerjemahkan PDF: ${error.message}`; }
