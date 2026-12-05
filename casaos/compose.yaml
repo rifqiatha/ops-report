@@ -43,6 +43,11 @@ services:
       dockerfile: casaos/Dockerfile
     restart: unless-stopped
     network_mode: host
+    # File .env berada di root source, satu tingkat di atas folder casaos.
+    # env_file diteruskan langsung ke container agar konfigurasi opsional
+    # (termasuk LibreTranslate) tidak kosong saat Compose dijalankan dengan -f.
+    env_file:
+      - ../.env
     depends_on:
       mysql:
         condition: service_healthy
@@ -56,9 +61,6 @@ services:
       OPS_MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
       OPS_MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       OPS_ACADEMY_PATH: /academy
-      OPS_ACADEMY_TRANSLATE_PROVIDER: ${OPS_ACADEMY_TRANSLATE_PROVIDER:-}
-      OPS_ACADEMY_TRANSLATE_URL: ${OPS_ACADEMY_TRANSLATE_URL:-}
-      OPS_ACADEMY_TRANSLATE_KEY: ${OPS_ACADEMY_TRANSLATE_KEY:-}
       PORT: 4173
     volumes:
       - ./data:/app/data

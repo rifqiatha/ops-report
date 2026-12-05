@@ -18,6 +18,9 @@ Setelah itu jalankan deploy Compose biasa. Folder dipasang sebagai volume
 **read-only** di `/academy`; aplikasi hanya membuat katalog dan melakukan
 streaming ketika pengguna membuka materi atau memutar video.
 
+Konfigurasi `.env` tersebut diteruskan langsung ke container OPS Report. Jangan
+menjalankan aplikasi dari folder lain atau memindahkan `.env` ke folder `casaos`.
+
 Untuk subtitle, simpan berkas di folder yang sama dengan video:
 
 ```text
