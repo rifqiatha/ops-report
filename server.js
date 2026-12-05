@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.05-r45';
+const buildVersion = '2026.12.05-r46';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -137,6 +137,10 @@ const securityHeaders = {
   'referrer-policy': 'no-referrer',
   'permissions-policy': 'camera=(self), microphone=(), geolocation=()'
 };
+// Academy previews are embedded only by this same application.  The default
+// DENY policy correctly protects normal pages, but would also block a local
+// PDF/video preview inside the Oracle Academy reader.
+const academyPreviewHeaders = { ...securityHeaders, 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" };
 
 function json(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...securityHeaders });
@@ -289,11 +293,11 @@ async function streamAcademyFile(request, response, relative) {
     const match = /^bytes=(\d+)-(\d*)$/.exec(range); if (!match) return text(response, 416, 'Rentang tidak valid.');
     const start = Number(match[1]), end = match[2] ? Math.min(Number(match[2]), stat.size - 1) : stat.size - 1;
     if (start >= stat.size || end < start) return text(response, 416, 'Rentang tidak valid.');
-    response.writeHead(206, { 'content-type':type, 'content-length':end-start+1, 'content-range':`bytes ${start}-${end}/${stat.size}`, 'accept-ranges':'bytes', 'cache-control':'private, max-age=300', ...securityHeaders });
+    response.writeHead(206, { 'content-type':type, 'content-length':end-start+1, 'content-range':`bytes ${start}-${end}/${stat.size}`, 'accept-ranges':'bytes', 'cache-control':'private, max-age=300', ...academyPreviewHeaders });
     return createReadStream(full, { start, end }).pipe(response);
   }
   const previewable = ['pdf','mp4','webm','png','jpg','webp','gif','txt','md','csv','json','html'].includes(academyType);
-  response.writeHead(200, { 'content-type':type, 'content-length':stat.size, 'content-disposition':previewable ? 'inline' : `attachment; filename="${path.basename(full).replace(/["\\]/g, '')}"`, 'cache-control':'private, max-age=300', ...securityHeaders });
+  response.writeHead(200, { 'content-type':type, 'content-length':stat.size, 'content-disposition':previewable ? 'inline' : `attachment; filename="${path.basename(full).replace(/["\\]/g, '')}"`, 'cache-control':'private, max-age=300', ...(previewable ? academyPreviewHeaders : securityHeaders) });
   return createReadStream(full).pipe(response);
 }
 
