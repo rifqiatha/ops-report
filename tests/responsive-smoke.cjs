@@ -46,7 +46,7 @@ async function ready(page) {
     const logo = document.querySelector('.sidebar .logo').getBoundingClientRect();
     const nav = document.querySelector('.sidebar nav').getBoundingClientRect();
     const toggle = document.querySelector('.responsive-nav-toggle').getBoundingClientRect();
-    const active = document.querySelector('.sidebar-folder.current .sidebar-folder-toggle');
+    const active = document.querySelector('.sidebar-folder.current .sidebar-folder-toggle,.sidebar .nav.active');
     return {
       sidebarWidth: sidebar.width,
       logoTop: logo.top,
@@ -142,8 +142,8 @@ async function ready(page) {
       toggleWidth: toggle.width,
       toggleHeight: toggle.height,
       mainLeft: main.left,
-      activeGroupColor: getComputedStyle(document.querySelector('.sidebar-folder.current .sidebar-folder-toggle')).color,
-      activeGroupBackground: getComputedStyle(document.querySelector('.sidebar-folder.current .sidebar-folder-toggle')).backgroundColor,
+      activeGroupColor: getComputedStyle(document.querySelector('.sidebar-folder.current .sidebar-folder-toggle,.sidebar .nav.active')).color,
+      activeGroupBackground: getComputedStyle(document.querySelector('.sidebar-folder.current .sidebar-folder-toggle,.sidebar .nav.active')).backgroundColor,
       overflow: document.documentElement.scrollWidth > innerWidth
     };
   });
