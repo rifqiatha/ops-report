@@ -89,7 +89,7 @@
    selectable text only when requested, translate it through the configured
    server provider, and show the Indonesian reading view beside the original. */
 (()=>{
-  const neatSection=value=>{const parts=String(value||'').split('/').map(x=>x.trim()).filter(Boolean),section=parts.find(x=>/^section\s*\d+$/i.test(x))||parts.find(x=>/^sec\s*\d+$/i.test(x)),language=parts.find(x=>/^(english|indonesia|bahasa indonesia)$/i.test(x));if(section)return `${section.replace(/^sec\s*/i,'Section ')}${language?` - ${/^english$/i.test(language)?'English':'Indonesia'}`:''}`;return String(value||'').replace(/^materi\s*\/\s*/i,'');};
+  const neatSection=value=>{const parts=String(value||'').split('/').map(x=>x.trim()).filter(Boolean),section=parts.find(x=>/^section\s*\d+$/i.test(x))||parts.find(x=>/^sec\s*\d+$/i.test(x)),language=parts.find(x=>/^(english|indonesia|bahasa indonesia)$/i.test(x));if(section)return `${section.replace(/^sec(?:tion)?\s*/i,'Section ')}${language?` - ${/^english$/i.test(language)?'English':'Indonesia'}`:''}`;return String(value||'').replace(/^materi\s*\/\s*/i,'');};
   const compactNames=root=>{root?.querySelectorAll('[data-section]').forEach(button=>{const text=button.querySelector('span'),next=neatSection(button.dataset.section);if(text&&text.textContent!==next)text.textContent=next;});root?.querySelectorAll('.academy-reader .eyebrow').forEach(node=>{const next=neatSection(node.textContent);if(/section/i.test(node.textContent)&&node.textContent!==next)node.textContent=next;});};
   const pdfJs=()=>window.__academyPdfJs||(window.__academyPdfJs=import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs'));
   const chunks=text=>{const out=[];let rest=String(text||'').replace(/\s+\n/g,'\n').trim();while(rest){let at=Math.min(rest.length,4400);if(at<rest.length){const cut=Math.max(rest.lastIndexOf('\n',at),rest.lastIndexOf('. ',at),rest.lastIndexOf(' ',at));if(cut>1000)at=cut+1;}out.push(rest.slice(0,at).trim());rest=rest.slice(at).trim();}return out.filter(Boolean);};
@@ -105,7 +105,7 @@
     const parts=String(value||'').split('/').map(x=>x.trim()).filter(Boolean);
     const section=parts.find(x=>/^section\s*\d+$/i.test(x))||parts.find(x=>/^sec\s*\d+$/i.test(x));
     const language=parts.find(x=>/^(english|indonesia|bahasa indonesia)$/i.test(x));
-    return section ? `${section.replace(/^sec\s*/i,'Section ')}${language?` - ${/^english$/i.test(language)?'English':'Indonesia'}`:''}` : String(value||'').replace(/^materi\s*\/\s*/i,'');
+    return section ? `${section.replace(/^sec(?:tion)?\s*/i,'Section ')}${language?` - ${/^english$/i.test(language)?'English':'Indonesia'}`:''}` : String(value||'').replace(/^materi\s*\/\s*/i,'');
   };
   const compactNames=root=>{
     root?.querySelectorAll('[data-section]').forEach(button=>{
@@ -169,9 +169,13 @@
       const reader=iframe.closest('.academy-reader')||root;
       const hint=reader.querySelector('.academy-explanation small');
       if(hint) hint.textContent='Klik Bahasa Indonesia untuk menerjemahkan teks PDF. File asli tidak diubah.';
+      iframe.before(card);
       const button=card.querySelector('[data-academy-pdf-translate]');
       button.onclick=()=>translate(card,iframe);
       const oldIdButton=reader.querySelector('[data-lang="id"]');
+      const englishButton=reader.querySelector('[data-lang="en"]');
+      englishButton?.classList.add('active');
+      oldIdButton?.classList.remove('active');
       if(oldIdButton){
         const idButton=oldIdButton.cloneNode(true);
         oldIdButton.replaceWith(idButton);
