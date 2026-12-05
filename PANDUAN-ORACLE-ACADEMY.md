@@ -46,10 +46,10 @@ ketiga sampai admin mengaktifkannya melalui `.env`:
 OPS_ACADEMY_TRANSLATE_PROVIDER=google
 OPS_ACADEMY_TRANSLATE_KEY=isi_api_key_anda
 
-# Alternatif yang lebih privat: LibreTranslate internal
-# OPS_ACADEMY_TRANSLATE_PROVIDER=libretranslate
-# OPS_ACADEMY_TRANSLATE_URL=http://alamat-libretranslate:5000/translate
-# OPS_ACADEMY_TRANSLATE_KEY=opsional
+# Alternatif gratis dan lebih privat: LibreTranslate internal.
+# Compose menyediakan layanan di localhost dan hanya memuat model en/id.
+OPS_ACADEMY_TRANSLATE_PROVIDER=libretranslate
+OPS_ACADEMY_TRANSLATE_URL=http://127.0.0.1:5000/translate
 ```
 
 Tombol terjemahan memproses maksimal 5.000 karakter per klik agar CasaOS tetap

@@ -26,6 +26,17 @@ services:
       PMA_HOST: mysql
     ports:
       - "127.0.0.1:9191:80"
+  # Penerjemah lokal gratis untuk Oracle Academy. Hanya English dan Indonesian
+  # yang diunduh agar startup serta pemakaian disk/RAM tetap ringan.
+  libretranslate:
+    image: libretranslate/libretranslate:latest
+    restart: unless-stopped
+    environment:
+      LT_LOAD_ONLY: en,id
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - libretranslate_models:/home/libretranslate/.local:rw
   ops-report:
     build:
       context: ..
@@ -35,6 +46,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      libretranslate:
+        condition: service_started
     environment:
       OPS_DB_DRIVER: mysql
       OPS_MYSQL_HOST: 127.0.0.1
@@ -71,3 +84,4 @@ services:
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
 volumes:
   mysql_data:
+  libretranslate_models:
