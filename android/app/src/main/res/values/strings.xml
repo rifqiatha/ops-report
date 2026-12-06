@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">OPS Report</string>
+    <string name="title_activity_main">OPS Report</string>
+    <string name="package_name">site.sisops.opsreport</string>
+    <string name="custom_url_scheme">site.sisops.opsreport</string>
+</resources>

@@ -1,5 +1,11 @@
 .openai/site-state.json
 node_modules/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+ios/App/Pods/
+ios/App/App.xcworkspace/xcuserdata/
 *.tar.gz
 data/
 .env
