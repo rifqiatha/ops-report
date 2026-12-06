@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.05-r51';
+const buildVersion = '2026.12.06-r52';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -790,10 +790,13 @@ async function staticFile(requestUrl, response) {
     // unduhan ulang JavaScript besar pada setiap reload tanpa menampilkan UI lama.
     const extension = path.extname(filePath).toLowerCase();
     const isDocument = extension === '.html';
+    const isServiceWorker = path.basename(filePath) === 'service-worker.js';
     const versionedAsset = !isDocument && requestUrl.searchParams.has('v');
     response.writeHead(200, {
       'content-type': mime[extension] || 'application/octet-stream',
-      'cache-control': isDocument ? 'no-store, max-age=0, must-revalidate' : versionedAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate',
+      // A browser must always revalidate the service worker after a deploy;
+      // otherwise an installed mobile app could keep obsolete JavaScript.
+      'cache-control': (isDocument || isServiceWorker) ? 'no-store, max-age=0, must-revalidate' : versionedAsset ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate',
       ...securityHeaders
     });
     response.end(content);

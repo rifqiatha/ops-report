@@ -1,0 +1,38 @@
+/* OPS Report app-shell cache. API and uploaded documents are never cached. */
+const CACHE = 'ops-report-shell-20261206-r52';
+const SHELL = [
+  '/', '/index.html', '/styles.css?v=20261202-r15', '/image-resize.css',
+  '/operational-import.css', '/data-controls.css', '/expenses-academy.css?v=20261206-r52',
+  '/print-workflows.css?v=20261202-r15', '/erp-workspace.css', '/erp-final-fixes.css',
+  '/login-experience.css?v=20261206-r52', '/login-media-library.css?v=20261202-r26',
+  '/responsive.css?v=20261202-r15', '/internet-report.css?v=20261124-v2',
+  '/record-actions.css?v=20261124-v2', '/deployment-fixes.css?v=20261202-r15',
+  '/app.js?v=20261206-r52', '/expenses-academy.js?v=20261206-r52',
+  '/responsive.js?v=20261202-r15', '/ui-cleanup.js?v=20261123-server-actions-v1',
+  '/internet-report.js?v=20261126-qa-v7', '/record-actions.js?v=20261124-v3',
+  '/manifest.webmanifest?v=20261206-r52', '/icons/ops-report-icon.svg?v=20261206-r52'
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('ops-report-shell-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/academy/')) return;
+  if (request.mode === 'navigate') {
+    event.respondWith(fetch(request).then(response => {
+      const copy = response.clone(); caches.open(CACHE).then(cache => cache.put('/index.html', copy)); return response;
+    }).catch(() => caches.match('/index.html')));
+    return;
+  }
+  event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
+    if (response.ok && /\.(?:css|js|svg|webmanifest)$/.test(url.pathname)) caches.open(CACHE).then(cache => cache.put(request, response.clone()));
+    return response;
+  })));
+});
