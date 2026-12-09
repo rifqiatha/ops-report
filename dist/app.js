@@ -227,7 +227,7 @@ function enforceSingleServerToolbar(){
   panel.id='serverActionPanel';
   panel.className='server-action-panel';
   panel.innerHTML=[
-    '<button type="button" class="outline" data-server-action="print" data-server-command="print">Cetak pemeriksaan</button>',
+    '<button type="button" class="outline" data-server-action="print" data-server-command="print">Cetak pemeriksaan suhu</button>',
     '<button type="button" class="outline" data-server-action="r610">Unggah foto R.610 Kaca</button>',
     '<button type="button" class="outline" data-server-action="lantai5">Impor data digital Lantai 5</button>',
     '<button type="button" class="primary" data-server-action="add">+ Catat pemeriksaan</button>'
@@ -237,8 +237,19 @@ function enforceSingleServerToolbar(){
     const action=event.target.closest('[data-server-action]')?.dataset.serverAction;
     if(!action)return;
     if(action==='print'){
-      if(oldPrint)oldPrint.click();
-      else if(typeof printDoc==='function')printDoc('server');
+      /*
+       * Jangan meneruskan klik ke #printServerReport lama. Tombol lama
+       * menghasilkan laporan tabel umum dan tidak membawa penanda hari
+       * libur/izin dari formulir suhu. Seluruh titik masuk cetak suhu harus
+       * memakai generator yang sama agar warna dan periode selalu identik.
+       */
+      event.preventDefault();
+      if(typeof openStableMonthlyTemperaturePrint==='function'){
+        openStableMonthlyTemperaturePrint();
+      }else{
+        $('#monthlyPrint')?.click();
+      }
+      return;
     }
     if(action==='r610')r610Input?.click();
     if(action==='lantai5')lantai5Input?.click();
@@ -988,9 +999,11 @@ function installFinalPrintAndUiGuards(){
   installStableServerModule();
   // Capture phase means no older onclick handler can replace this print layout.
   document.addEventListener('click',event=>{
-    if(!event.target.closest('#monthlyPrint'))return;
+    const monthlyButton=event.target.closest('#monthlyPrint');
+    const toolbarButton=event.target.closest('#serverActionPanel [data-server-action="print"]');
+    if(!monthlyButton&&!toolbarButton)return;
     // The full monthly work-report has its own document print routine.
-    if(!$('#monthlyFull')?.classList.contains('hidden'))return;
+    if(monthlyButton&&!$('#monthlyFull')?.classList.contains('hidden'))return;
     event.preventDefault();
     event.stopImmediatePropagation();
     openStableMonthlyTemperaturePrint();
@@ -2230,6 +2243,10 @@ function installTemperatureRecordCompletion(){
   window.__opsTemperatureRecordCompletion=true;
   const detailsKey='ops-monthly-day-details';
   const readDetails=()=>{try{return JSON.parse(localStorage.getItem(detailsKey)||'{}')}catch{return{}}};
+  // Kompatibilitas untuk penanda yang dibuat oleh kontrol lama. Data rinci
+  // tetap menjadi sumber utama, namun warna tidak boleh hilang bila halaman
+  // dimuat ulang sebelum migrasi penanda selesai.
+  const readLegacyMarkers=()=>{try{return JSON.parse(localStorage.getItem('ops-monthly-leave-days')||'{}')}catch{return{}}};
   const removeLegacyHolidayLabels=()=>{
     const details=readDetails();let changed=false;
     Object.values(details).forEach(detail=>{
@@ -2262,15 +2279,15 @@ function installTemperatureRecordCompletion(){
     if(!rows||Number.isNaN(month)||Number.isNaN(year))return;
     const records=new Map();
     data.server.forEach(record=>{if(roomKey(record?.[1])===roomKey(room))records.set(dateKey(record?.[0]),record);});
-    const details=readDetails(),official=window.opsIndonesianHolidays||{};
+    const details=readDetails(),legacy=readLegacyMarkers(),official=window.opsIndonesianHolidays||{};
     rows.querySelectorAll('tr[data-day]').forEach(row=>{
       const day=Number(row.dataset.day);if(!day)return;
       const key=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-      const record=records.get(key),manual=details[markerFor(room,year,month,day)],statusText=String(record?.[5]||'').trim(),officialMark=official[key];
+      const record=records.get(key),marker=markerFor(room,year,month,day),manual=details[marker],legacyMark=legacy[marker],statusText=String(record?.[5]||'').trim(),officialMark=official[key];
       // Jangan tampilkan prefiks lama dari cache bila tanggal sudah ada pada
       // kalender resmi 2026.
-      const leave=manual?.kind==='leave'||(!officialMark&&isLeave(statusText));
-      const holiday=!leave&&(manual?.kind==='holiday'||Boolean(officialMark)||isHoliday(statusText));
+      const leave=manual?.kind==='leave'||legacyMark===true||legacyMark==='leave'||(!officialMark&&isLeave(statusText));
+      const holiday=!leave&&(manual?.kind==='holiday'||legacyMark==='holiday'||Boolean(officialMark)||isHoliday(statusText));
       const weekend=[0,6].includes(new Date(year,month,day).getDay());
       // Nama hari libur resmi tetap tersedia di kalender/internal tooltip,
       // tetapi tidak dicetak di baris merah kecuali pengguna memberi catatan.
