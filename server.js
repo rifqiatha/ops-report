@@ -17,7 +17,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.06-r52';
+const buildVersion = '2026.12.09-r53';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -533,7 +533,9 @@ async function callSheet(endpoint, token) {
   const target = new URL(endpoint);
   target.searchParams.set('token', token);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 90000);
+  // Dua sumber dipanggil paralel. Jangan biarkan satu Web App Google yang
+  // macet membuat tombol tarik data terasa berhenti tanpa respons.
+  const timeout = setTimeout(() => controller.abort(), 25000);
   try {
     let response;
     try { response = await fetch(target, { signal: controller.signal, headers: { accept: 'application/json' } }); }
@@ -585,17 +587,14 @@ async function syncTemperature() {
     const results = await Promise.allSettled(sources.map(source => callSheet(source.endpoint, source.token)));
     const errors = [];
     const merged = new Map();
-    const refreshedRooms = new Set();
     results.forEach((result, index) => {
       if (result.status === 'rejected') { errors.push(`${sources[index].label}: ${result.reason.message}`); return; }
       // Satu Web App sukses berarti spreadsheet sumbernya adalah salinan
       // otoritatif untuk ruangan tersebut. Bersihkan salinan lama ruangan ini
       // sebelum memasukkan respons agar tanggal lama/MM-DD tidak tertinggal.
-      refreshedRooms.add(normalRoom(sources[index].label));
       result.value.forEach(row => {
         const date = normalDate(row?.date), room = normalRoom(row?.room || sources[index].label);
         if (!date || !room) return;
-        refreshedRooms.add(room);
         const calendar = calendarStatus(date);
         if (calendar) {
           merged.set(`${date}|${room}`, [date, room, '', '', '', calendar.status, '']);
@@ -606,13 +605,16 @@ async function syncTemperature() {
     });
     if (!merged.size) throw new Error(errors.join(' • ') || 'Tidak ada data yang diterima.');
     const current = safeData(database.data || {});
-    // Bila kedua Web App menjawab sukses, gabungan `merged` merupakan sumber
-    // tunggal yang lengkap untuk dua ruangan. Jangan mempertahankan cache lama:
-    // cache tersebut dapat berisi duplikasi atau tanggal MM/DD dari versi awal.
-    // Pada sinkronisasi parsial saja data ruangan yang gagal tetap dipertahankan.
-    current.server = errors.length === 0
-      ? [...merged.values()]
-      : [...current.server.filter(row => !refreshedRooms.has(normalRoom(row?.[1]))), ...merged.values()];
+    // Perbarui hanya pasangan tanggal+ruangan yang benar-benar diterima.
+    // Riwayat manual/historis yang tidak dikirim oleh spreadsheet tidak boleh
+    // dihapus hanya karena sumber mengembalikan daftar yang belum lengkap.
+    const existing = new Map();
+    current.server.forEach(row => {
+      const date = normalDate(row?.[0]), room = normalRoom(row?.[1]);
+      if (date && room) existing.set(`${date}|${room}`, row);
+    });
+    merged.forEach((row, key) => existing.set(key, row));
+    current.server = [...existing.values()];
     current.server.sort((left, right) => {
       const [ld, lm, ly] = normalDate(left[0]).split('/').map(Number);
       const [rd, rm, ry] = normalDate(right[0]).split('/').map(Number);
