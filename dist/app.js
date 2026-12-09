@@ -823,6 +823,10 @@ queueMicrotask(installReimbursementOnlyWorkflow);
 /* The monthly sheet keeps a deliberate header margin while remaining one A4 page. */
 function installMonthlyPrintHeaderSpacing(){
   const button=$('#monthlyPrint');if(!button)return;
+  /* Cetak suhu ditangani oleh openCanonicalTemperaturePrint(). Handler lama
+     di bawah masih dipertahankan sebagai riwayat kompatibilitas, tetapi tidak
+     boleh lagi dipasang karena memakai variabel `rows` yang bukan miliknya. */
+  return;
   button.onclick=()=>{
     const sheet=$('#monthlyTemperature'),copy=sheet?.cloneNode(true);if(!copy)return;
     copy.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'));
@@ -1056,17 +1060,35 @@ function openCanonicalTemperaturePrint(){
 
 function installFinalPrintAndUiGuards(){
   installStableServerModule();
+  const printTemperature=event=>{
+    event?.preventDefault();
+    try{
+      openCanonicalTemperaturePrint();
+    }catch(error){
+      console.error('Gagal membuat dokumen cetak suhu:',error);
+      toast('Cetak belum dapat dibuat. Periksa data suhu lalu coba lagi.');
+    }
+  };
+  const monthlyButton=$('#monthlyPrint');
+  // Menimpa seluruh onclick lama agar tombol tetap berfungsi walaupun sebuah
+  // add-on lama dipanggil ulang setelah halaman dimuat.
+  if(monthlyButton)monthlyButton.onclick=printTemperature;
   // Capture phase means no older onclick handler can replace this print layout.
   document.addEventListener('click',event=>{
     const monthlyButton=event.target.closest('#monthlyPrint');
     const toolbarButton=event.target.closest('#serverActionPanel [data-server-action="print"]');
     if(!monthlyButton&&!toolbarButton)return;
     // The full monthly work-report has its own document print routine.
-    if(monthlyButton&&!$('#monthlyFull')?.classList.contains('hidden'))return;
+    const fullDocument=$('#monthlyFull');
+    if(monthlyButton&&fullDocument&&!fullDocument.classList.contains('hidden'))return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    openCanonicalTemperaturePrint();
+    printTemperature();
   },true);
+  // Beberapa versi lama memasang onclick melalui task berikutnya. Ikat sekali
+  // lagi setelah antrean saat ini selesai supaya satu-satunya aksi tombol
+  // tetap generator cetak suhu yang baru.
+  setTimeout(()=>{const button=$('#monthlyPrint');if(button)button.onclick=printTemperature;},0);
 }
 queueMicrotask(installFinalPrintAndUiGuards);
 
