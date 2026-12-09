@@ -244,8 +244,8 @@ function enforceSingleServerToolbar(){
        * memakai generator yang sama agar warna dan periode selalu identik.
        */
       event.preventDefault();
-      if(typeof openStableMonthlyTemperaturePrint==='function'){
-        openStableMonthlyTemperaturePrint();
+      if(typeof openCanonicalTemperaturePrint==='function'){
+        openCanonicalTemperaturePrint();
       }else{
         $('#monthlyPrint')?.click();
       }
@@ -995,6 +995,65 @@ function openStableMonthlyTemperaturePrint(){
   setTimeout(()=>win.print(),250);
 }
 
+/*
+ * Cetak suhu tidak lagi mengkloning tabel layar. Di halaman ini terdapat
+ * beberapa renderer lama; kloning membuat class warna dapat tertimpa sebelum
+ * jendela cetak terbuka. Dokumen berikut dibangun langsung dari sumber data,
+ * marker hari, dan periode yang sedang dipilih.
+ */
+function openCanonicalTemperaturePrint(){
+  const room=$('#monthlyRoom')?.value||'Lantai 5';
+  const month=Number($('#monthlyMonth')?.value||new Date().getMonth());
+  const year=Number($('#monthlyYear')?.value||new Date().getFullYear());
+  const names=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const days=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+  const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
+  const details=read('ops-monthly-day-details');
+  const legacy=read('ops-monthly-leave-days');
+  const footerNotes=read('ops-monthly-footer-notes')[`${room}-${year}-${month}`]||[];
+  const assets=read('ops-shared-signatures');
+  const colors=monthlyTemperaturePrintColors();
+  const compact=value=>String(value||'').toLowerCase().replace(/ruang|server|lantai/g,'').replace(/[^a-z0-9]/g,'');
+  const dateId=(day)=>`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+  const markerId=day=>`${room}-${year}-${month}-${day}`;
+  const isLeave=value=>/izin|cuti/i.test(String(value||''));
+  const isHoliday=value=>/libur|tanggal merah/i.test(String(value||''));
+  const isNormal=value=>String(value||'').trim().toLowerCase()==='normal';
+  const safe=value=>esc(String(value||'').replace(/Â/g,''));
+  const signature=(value,label)=>String(value||'').startsWith('data:image/')?`<img src="${value}" alt="${label}">`:'';
+  const records=new Map();
+  data.server.forEach(record=>{
+    const parts=String(record?.[0]||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if(parts&&compact(record?.[1])===compact(room))records.set(`${parts[3]}-${parts[2].padStart(2,'0')}-${parts[1].padStart(2,'0')}`,record);
+  });
+  const lastDay=new Date(year,month+1,0).getDate();
+  const rows=Array.from({length:lastDay},(_,index)=>{
+    const day=index+1,date=new Date(year,month,day),marker=markerId(day),manual=details[marker],oldMarker=legacy[marker],record=records.get(dateId(day));
+    const official=window.opsIndonesianHolidays?.[dateId(day)],status=String(record?.[5]||'').trim();
+    const leave=manual?.kind==='leave'||oldMarker===true||oldMarker==='leave'||(!official&&isLeave(status));
+    const holiday=!leave&&(manual?.kind==='holiday'||oldMarker==='holiday'||Boolean(official)||isHoliday(status));
+    const weekend=[0,6].includes(date.getDay());
+    const rowClass=leave?'leave-row':(holiday||weekend?'holiday-row':'');
+    const prefix=`<td>${day}</td><td>${String(day).padStart(2,'0')}/${String(month+1).padStart(2,'0')}/${year}</td><td>${days[date.getDay()]}, ${day} ${names[month]} ${year}</td>`;
+    if(leave){
+      const reason=safe(manual?.note||status||'IZIN / CUTI');
+      return `<tr class="${rowClass}">${prefix}<td colspan="3" class="reason">${reason}</td><td></td><td></td><td></td></tr>`;
+    }
+    if(holiday||weekend)return `<tr class="${rowClass}">${prefix}<td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+    const complete=Boolean(record)&&[record?.[2],record?.[3],record?.[4]].every(value=>String(value||'').trim()!==''),abnormal=complete&&!isNormal(status);
+    return `<tr>${prefix}<td>${safe(record?.[2])}</td><td>${safe(record?.[3])}</td><td>${safe(record?.[4])}</td><td>${complete&&!abnormal?'✓':''}</td><td>${abnormal?'✓':''}</td><td>${complete?signature(record?.[6]||assets.paraf,'Paraf pemeriksa'):''}</td></tr>`;
+  }).join('');
+  const noteRows=Array.from({length:5},(_,index)=>`<tr><td>${index+1}</td><td>${safe(footerNotes[index])}</td>${index===0?`<td rowspan="5" class="signature">${signature(assets.pelaksana,'Tanda tangan pelaksana')}<b>Rifqi Muhammad A</b><small>Tgl : ................................</small></td><td rowspan="5" class="signature">${signature(assets.approval,'Tanda tangan approval')}<b>Yuna Sukmana</b><small>Tgl : ................................</small></td>`:''}</tr>`).join('');
+  const win=window.open('','_blank');
+  if(!win){toast('Izinkan pop-up browser untuk mencetak.');return;}
+  win.document.open();
+  win.document.write(`<!doctype html><html data-allow-print-colors><head><meta charset="utf-8"><title>Pengecekan suhu ${esc(room)} ${names[month]} ${year}</title><style>@page{size:A4 portrait;margin:8mm 10mm}*{box-sizing:border-box}html,body{margin:0;color:#000;background:#fff;font-family:Arial,sans-serif}body{font-size:7.2pt}.title{text-align:center;font-size:13pt;font-weight:700;margin:0 0 .8mm}.period{text-align:center;margin:0 0 2mm;font-size:8pt}.legend{text-align:center;margin:0 0 2mm;font-size:6.8pt}.key{display:inline-block;width:8px;height:8px;border:1px solid #000;margin:0 3px -1px 9px}.key.red{background:${colors.weekend}!important}.key.yellow{background:${colors.leave}!important}table{width:100%;border-collapse:collapse;table-layout:fixed}.temperature th,.temperature td,.approval th,.approval td{border:1px solid #000;text-align:center;vertical-align:middle;padding:.55mm .5mm;line-height:1.08}.temperature th{background:${colors.header}!important;font-weight:700;height:6mm}.temperature th small{font-size:5.7pt}.temperature td{height:5.15mm;white-space:nowrap}.temperature th:nth-child(1){width:5%}.temperature th:nth-child(2){width:11%}.temperature th:nth-child(3){width:24%}.temperature th:nth-child(4){width:9%}.temperature th:nth-child(5){width:13%}.temperature th:nth-child(6){width:10%}.temperature th:nth-child(7),.temperature th:nth-child(8){width:9%}.temperature th:nth-child(9){width:10%}.temperature .reason{font-weight:800;letter-spacing:.1px;white-space:normal}.holiday-row td{background:${colors.weekend}!important}.leave-row td{background:${colors.leave}!important}.temperature img{display:block;max-width:9mm;max-height:4mm;margin:auto;object-fit:contain}.approval{margin-top:2.5mm}.approval th{background:${colors.header}!important}.approval td{height:5.4mm}.approval td:nth-child(1){width:5%}.approval td:nth-child(2){width:41%;text-align:left}.approval td:nth-child(3),.approval td:nth-child(4){width:27%}.approval .signature{vertical-align:bottom;text-align:center}.approval .signature img{display:block;max-width:26mm;max-height:12mm;margin:0 auto 1mm;object-fit:contain}.approval .signature b,.approval .signature small{display:block}.approval .signature small{margin-top:2mm}@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}.temperature tr,.approval tr{break-inside:avoid;page-break-inside:avoid}}</style></head><body><h1 class="title">Pengecekan Bulanan Suhu Ruang Server (${esc(room)})</h1><p class="period">${names[month]} ${year}</p><p class="legend"><span class="key red"></span>Hari libur / tanggal merah <span class="key yellow"></span>Cuti / izin</p><table class="temperature"><thead><tr><th>No.</th><th>Tanggal</th><th>Hari / Tanggal</th><th>Jam</th><th>Suhu<br><small>(Low 18°C · High 27°C)</small></th><th>Kelembaban</th><th colspan="2">Keterangan</th><th>Paraf</th></tr><tr><th colspan="6"></th><th>Normal</th><th>Abnormal</th><th></th></tr></thead><tbody>${rows}</tbody></table><table class="approval"><thead><tr><th colspan="2">Catatan</th><th>Pengecekan di Server</th><th>Approval</th></tr></thead><tbody>${noteRows}</tbody></table></body></html>`);
+  win.document.close();
+  win.focus();
+  win.onafterprint=()=>setTimeout(()=>win.close(),120);
+  setTimeout(()=>win.print(),450);
+}
+
 function installFinalPrintAndUiGuards(){
   installStableServerModule();
   // Capture phase means no older onclick handler can replace this print layout.
@@ -1006,7 +1065,7 @@ function installFinalPrintAndUiGuards(){
     if(monthlyButton&&!$('#monthlyFull')?.classList.contains('hidden'))return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    openStableMonthlyTemperaturePrint();
+    openCanonicalTemperaturePrint();
   },true);
 }
 queueMicrotask(installFinalPrintAndUiGuards);
