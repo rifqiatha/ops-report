@@ -1,5 +1,5 @@
 /* OPS Report app-shell cache. API and uploaded documents are never cached. */
-const CACHE = 'ops-report-shell-20261209-r53';
+const CACHE = 'ops-report-shell-20261209-r57';
 const SHELL = [
   '/', '/index.html', '/styles.css?v=20261202-r15', '/image-resize.css',
   '/operational-import.css', '/data-controls.css', '/expenses-academy.css?v=20261209-r53',
@@ -7,14 +7,16 @@ const SHELL = [
   '/login-experience.css?v=20261209-r53', '/login-media-library.css?v=20261202-r26',
   '/responsive.css?v=20261202-r15', '/internet-report.css?v=20261124-v2',
   '/record-actions.css?v=20261124-v2', '/deployment-fixes.css?v=20261202-r15',
-  '/app.js?v=20261209-r53', '/expenses-academy.js?v=20261209-r53',
+  '/app.js?v=20261209-r57', '/expenses-academy.js?v=20261209-r53',
   '/responsive.js?v=20261202-r15', '/ui-cleanup.js?v=20261123-server-actions-v1',
   '/internet-report.js?v=20261126-qa-v7', '/record-actions.js?v=20261124-v3',
   '/manifest.webmanifest?v=20261209-r53', '/icons/ops-report-icon.svg?v=20261209-r53'
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE)
+    .then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -31,8 +33,5 @@ self.addEventListener('fetch', event => {
     }).catch(() => caches.match('/index.html')));
     return;
   }
-  event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
-    if (response.ok && /\.(?:css|js|svg|webmanifest)$/.test(url.pathname)) caches.open(CACHE).then(cache => cache.put(request, response.clone()));
-    return response;
-  })));
+  event.respondWith(caches.open(CACHE).then(cache => cache.match(request).then(cached => cached || fetch(request))));
 });

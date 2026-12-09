@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="OPS Report" />
-  <meta name="ops-report-build" content="2026.12.09-r56" />
+  <meta name="ops-report-build" content="2026.12.09-r57" />
   <link rel="manifest" href="manifest.webmanifest?v=20261209-r53" />
   <link rel="apple-touch-icon" href="icons/ops-report-icon.svg?v=20261209-r53" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6bff'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial' font-size='28' font-weight='700' fill='white'%3EOR%3C/text%3E%3C/svg%3E" />
@@ -96,7 +96,7 @@
   </div>
   <div id="modal" class="modal hidden"><div class="modal-card"><button class="close">×</button><p class="eyebrow">ENTRI BARU</p><h3 id="modalTitle">Buat laporan</h3><div id="formFields"></div><button class="primary wide" id="saveEntry">Simpan laporan</button></div></div>
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=20261209-r53"></script>
+  <script src="app.js?v=20261209-r57"></script>
   <script src="expenses-academy.js?v=20261209-r53"></script>
   <script src="responsive.js?v=20261202-r15"></script>
   <script src="ui-cleanup.js?v=20261123-server-actions-v1"></script>
@@ -107,7 +107,7 @@
     // PWA hanya aktif pada HTTPS atau localhost. Pada jaringan LAN tanpa
     // HTTPS aplikasi tetap berfungsi normal di browser, tanpa cache offline.
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=20261209-r53').catch(() => {}));
+      window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js', { updateViaCache: 'none' }).catch(() => {}));
     }
   </script>
 </body></html>

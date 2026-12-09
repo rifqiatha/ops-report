@@ -820,26 +820,6 @@ function installReimbursementOnlyWorkflow(){
 }
 queueMicrotask(installReimbursementOnlyWorkflow);
 
-/* The monthly sheet keeps a deliberate header margin while remaining one A4 page. */
-function installMonthlyPrintHeaderSpacing(){
-  const button=$('#monthlyPrint');if(!button)return;
-  /* Cetak suhu ditangani oleh openCanonicalTemperaturePrint(). Handler lama
-     di bawah masih dipertahankan sebagai riwayat kompatibilitas, tetapi tidak
-     boleh lagi dipasang karena memakai variabel `rows` yang bukan miliknya. */
-  return;
-  button.onclick=()=>{
-    const sheet=$('#monthlyTemperature'),copy=sheet?.cloneNode(true);if(!copy)return;
-    copy.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'));
-    const table=copy.querySelector('.monthly-table'),room=$('#monthlyRoom')?.value||'Lantai 5';
-    table?.querySelectorAll('tr[data-day]').forEach(row=>{const date=new Date(Number($('#monthlyYear')?.value||2026),Number($('#monthlyMonth')?.value||10),Number(row.dataset.day));if([0,6].includes(date.getDay())&&!row.classList.contains('leave-row'))row.classList.add('weekend')});
-    rows.forEach(row=>{if(!row.id)row.id=`${row.date.getFullYear()}-${String(row.date.getMonth()+1).padStart(2,'0')}-${String(row.date.getDate()).padStart(2,'0')}`});
-    const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');
-    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pengecekan Bulanan Suhu Ruang Server</title><style>@page{size:A4 portrait;margin:14mm 12mm 8mm}html,body{width:186mm;height:275mm;margin:0;overflow:hidden}*{box-sizing:border-box}body{padding-top:2.5mm;font:5.9pt Arial,sans-serif;color:#111}.monthly-table,.monthly-approval{width:100%;border-collapse:collapse;table-layout:fixed}.monthly-table th,.monthly-table td,.monthly-approval th,.monthly-approval td{border:1px solid #555;padding:.34mm .4mm;text-align:center;vertical-align:middle;line-height:1}.monthly-table th{height:5mm;background:#aaa;font-size:5.9pt}.monthly-table td{height:4.1mm;font-size:5.8pt;white-space:nowrap}.monthly-table th:nth-child(3),.monthly-table td:nth-child(3){font-size:5.4pt}.weekend td,.holiday-row td{background:#ff1f1f!important;color:#000!important}.leave-row td{background:#fff200!important;color:#000!important}.monthly-approval{font-size:5.8pt;margin-top:1.5mm}.monthly-approval .note-row td{height:4.1mm}.monthly-approval th,.monthly-approval td{padding:.35mm}.monthly-signature-space{height:4mm}.monthly-signature{max-width:9mm;max-height:4mm;display:block;margin:auto}.sheet-subtitle,.sheet-title p,#monthlyPrintFooterStyles{display:none}h2{text-align:center;font-size:10.5pt;margin:0 0 1.8mm}.monthly-legend{display:flex;justify-content:center;gap:14px;margin:1mm 0 1.6mm;font-size:5.8pt}.monthly-legend i{display:inline-block;width:7px;height:7px;border:1px solid #555}.weekend-key{background:#ff1f1f}.leave-key{background:#fff200}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><h2>Pengecekan Bulanan Suhu Ruang Server (${esc(room)})</h2><div class="monthly-legend"><span><i class="weekend-key"></i>Sabtu, Minggu, dan hari libur</span><span><i class="leave-key"></i>Cuti / Izin</span></div>${copy.querySelector('.monthly-table-wrap')?.innerHTML||''}${copy.querySelector('.monthly-approval')?.outerHTML||''}</body></html>`);
-    win.document.close();setTimeout(()=>win.print(),220);
-  };
-}
-queueMicrotask(installMonthlyPrintHeaderSpacing);
-
 /* Every print uses one disposable browser pop-up; it closes after printing, canceling, or Escape. */
 function installDisposablePrintPopups(){
   if(window.__opsDisposablePrintPopups)return;
@@ -1060,35 +1040,19 @@ function openCanonicalTemperaturePrint(){
 
 function installFinalPrintAndUiGuards(){
   installStableServerModule();
-  const printTemperature=event=>{
-    event?.preventDefault();
+  // Capture phase means no older onclick handler can replace this print layout.
+  document.addEventListener('click',event=>{
+    const button=event.target.closest?.('#temperatureReportSettings #monthlyPrint, #serverActionPanel [data-server-action="print"]');
+    if(!button)return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
     try{
       openCanonicalTemperaturePrint();
     }catch(error){
       console.error('Gagal membuat dokumen cetak suhu:',error);
       toast('Cetak belum dapat dibuat. Periksa data suhu lalu coba lagi.');
     }
-  };
-  const monthlyButton=$('#monthlyPrint');
-  // Menimpa seluruh onclick lama agar tombol tetap berfungsi walaupun sebuah
-  // add-on lama dipanggil ulang setelah halaman dimuat.
-  if(monthlyButton)monthlyButton.onclick=printTemperature;
-  // Capture phase means no older onclick handler can replace this print layout.
-  document.addEventListener('click',event=>{
-    const monthlyButton=event.target.closest('#monthlyPrint');
-    const toolbarButton=event.target.closest('#serverActionPanel [data-server-action="print"]');
-    if(!monthlyButton&&!toolbarButton)return;
-    // The full monthly work-report has its own document print routine.
-    const fullDocument=$('#monthlyFull');
-    if(monthlyButton&&fullDocument&&!fullDocument.classList.contains('hidden'))return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    printTemperature();
   },true);
-  // Beberapa versi lama memasang onclick melalui task berikutnya. Ikat sekali
-  // lagi setelah antrean saat ini selesai supaya satu-satunya aksi tombol
-  // tetap generator cetak suhu yang baru.
-  setTimeout(()=>{const button=$('#monthlyPrint');if(button)button.onclick=printTemperature;},0);
 }
 queueMicrotask(installFinalPrintAndUiGuards);
 
