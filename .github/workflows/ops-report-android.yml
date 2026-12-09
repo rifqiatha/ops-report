@@ -1,0 +1,56 @@
+name: OPS Report Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'ops-report-mobile/**'
+      - '.github/workflows/ops-report-android.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ops-report-mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ops-report-mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npm exec -- tsc --noEmit
+      - run: bash gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+        working-directory: ops-report-mobile/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ops-report-android-${{ github.sha }}
+          path: ops-report-mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      - name: Publish latest APK release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_PATH=$(ls ops-report-mobile/android/app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK_PATH" /tmp/ops-report-mobile-release.apk
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest /tmp/ops-report-mobile-release.apk --clobber
+            gh release edit android-latest --notes "Build Android otomatis terbaru dari commit ${{ github.sha }} (terhubung ke https://sisops-bsi.site)."
+          else
+            gh release create android-latest /tmp/ops-report-mobile-release.apk --title "OPS Report Mobile (Android APK Terbaru)" --notes "Build Android otomatis terbaru dari commit ${{ github.sha }} (terhubung ke https://sisops-bsi.site)." --target "${{ github.sha }}"
+          fi
