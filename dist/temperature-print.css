@@ -1,0 +1,38 @@
+/* Reference-v1: measured A4 form. Do not inherit application styles. */
+@page { size:A4 portrait; margin:3mm 4mm 8mm; }
+* { box-sizing:border-box; -webkit-print-color-adjust:exact!important; print-color-adjust:exact!important; }
+html,body { margin:0; padding:0; color:#000; background:#fff; font-family:Arial,Helvetica,sans-serif; }
+.temperature-report { inline-size:202mm; max-inline-size:100%; margin:0 auto; }
+h1 { font-size:13pt; line-height:1.12; font-weight:700; text-align:center; margin:0; }
+table { inline-size:100%; border-collapse:collapse; table-layout:fixed; }
+th,td { border:.2mm solid #111; text-align:center; vertical-align:middle; padding:.25mm .35mm; line-height:1.08; overflow-wrap:anywhere; }
+.temperature { font-size:8pt; }
+.temperature thead th { block-size:10.5mm; font-size:7.8pt; font-weight:700; background:#999!important; }
+.temperature tbody td { block-size:5.2mm; white-space:normal; }
+.temperature .reason { white-space:normal; font-weight:700; }
+.temperature .holiday-row td { background:#ff0000!important; }
+.temperature .leave-row td { background:#ffff00!important; }
+.temperature .not-selected { text-decoration:line-through; text-decoration-thickness:.2mm; }
+.temperature .paraf { padding:.2mm .3mm; }
+.temperature .paraf img { display:block; inline-size:auto; block-size:auto; max-inline-size:12mm; max-block-size:4.2mm; object-fit:contain; margin:auto; }
+.approval { margin-block-start:3mm; font-size:8pt; }
+.approval th,.approval td { border-color:#808080; }
+.approval thead th { block-size:4.6mm; background:#fff; font-size:8pt; }
+.approval .note-row { block-size:7.4mm; }
+.approval .note-text { text-align:left; white-space:pre-wrap; }
+.approval .signature-slot { vertical-align:middle; padding:2mm; }
+.approval .signature-slot img { display:block; inline-size:auto; block-size:auto; max-inline-size:38mm; max-block-size:23mm; margin:auto; object-fit:contain; }
+.approval .name-row,.approval .date-row { block-size:4.65mm; }
+.approval .name-row { font-size:8pt; }
+.approval .date-row { font-size:7.5pt; }
+.print-status { margin:12px; padding:12px; font:14px/1.5 Arial,sans-serif; color:#9a3412; background:#fff7ed; }
+@media print {
+  .temperature-report { max-inline-size:none; }
+  .print-status { display:none!important; }
+  .temperature-report,table,tr { break-inside:avoid; page-break-inside:avoid; }
+  thead { display:table-header-group; }
+}
+@media screen {
+  body { padding:12px; }
+  .temperature-report { max-inline-size:none; }
+}

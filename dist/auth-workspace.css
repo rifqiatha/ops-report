@@ -1,5 +1,7 @@
 /* Final shared presentation for authentication and operational page actions. */
 @media screen {
+  /* Monthly print colours are fixed by the reference-v1 document template. */
+  #monthlyTemperaturePrintColors { display:none!important; }
   body { font-family:Inter,'Segoe UI',Arial,sans-serif; }
   #app :is(h1,h2,h3),#login :is(h1,h2,h3) { font-family:Inter,'Segoe UI',Arial,sans-serif!important; }
   #app :is(button,input,select,textarea,table,th,td,label),#login :is(button,input,select,label) { font-family:inherit!important; }

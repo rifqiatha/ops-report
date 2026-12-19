@@ -76,12 +76,12 @@ const server = createServer((req, res) => {
     await page.locator('#monthlyYear').selectOption('2026');
     await page.locator('#monthlyRoom').selectOption('Lantai 5');
     const [popup] = await Promise.all([page.waitForEvent('popup'), button.click()]);
-    await popup.locator('body[data-print-called="yes"]').waitFor();
+    await popup.locator('body[data-print-called="yes"]').waitFor().catch(async error=>{throw new Error(error.message+' '+JSON.stringify(await popup.evaluate(()=>({ready:document.readyState,css:Boolean(document.querySelector('link')?.sheet),href:document.querySelector('link')?.href,resources:performance.getEntriesByType('resource').map(item=>({name:item.name,transfer:item.transferSize})),status:document.querySelector('.print-status')?.textContent,body:document.body.dataset,print:String(window.print).slice(0,120)}))));});
     assert.match(await popup.locator('h1').innerText(), /Lantai 5/);
     assert.equal(await popup.locator('.temperature tbody tr').count(), 30);
-    assert.equal(await popup.locator('.temperature tbody tr').nth(2).locator('td').first().evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 32, 32)');
+    assert.equal(await popup.locator('.temperature tbody tr').nth(2).locator('td').first().evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 0, 0)');
     assert.equal(await popup.locator('.leave-row .reason').innerText(), 'IZIN KE DOKTER');
-    assert.equal(await popup.locator('.leave-row td').first().evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 242, 0)');
+    assert.equal(await popup.locator('.leave-row td').first().evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 0)');
     assert.deepEqual(errors, []);
     console.log('PASS: cache r53 replaced, button clicked, popup opened, print called, period and colors verified.');
   } finally { await browser.close(); }

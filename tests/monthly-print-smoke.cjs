@@ -23,7 +23,7 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
     row.innerHTML = '<td>1</td><td>01/11/2026</td><td>Minggu, 1 November 2026</td><td class="temperature-day-reason" colspan="3">TANGGAL MERAH / LIBUR</td><td></td><td></td><td></td>';
   });
   const [print] = await Promise.all([page.waitForEvent('popup',{timeout:10000}),page.locator('#temperatureReportSettings #monthlyPrint').click()]).catch(async error=>{throw new Error(`${error.message}; page errors: ${errors.join(' | ')}; toast: ${await page.locator('#toast').textContent()}`);});
-  await print.waitForLoadState('domcontentloaded');
+  await print.locator('body[data-print-ready="true"]').waitFor();
   const result = await print.evaluate(() => ({
     hasGenericLabel: document.body.textContent.includes('TANGGAL MERAH / LIBUR'),
     firstRowCells: document.querySelector('.temperature tbody tr')?.cells.length

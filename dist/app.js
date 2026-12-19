@@ -56,7 +56,7 @@ function render(){
 }
 function renderMonthly(){const readings={};data.server.forEach(r=>{const d=Number(r[0].split('/')[0]);if(!readings[d])readings[d]=r});const names=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];$('#monthlyTemperatureRows').innerHTML=Array.from({length:30},(_,i)=>{const d=i+1,date=new Date(2026,10,i+1),weekend=[0,6].includes(date.getDay()),r=readings[d];return `<tr class="${weekend&&!r?'weekend':''} ${r?'has-reading':''}"><td>${d}</td><td>${String(d).padStart(2,'0')}/11/2026</td><td>${names[date.getDay()]}, ${d} November 2026</td>${r?`<td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td>✓</td><td></td><td>${paraf(r[6])}</td>`:'<td></td><td></td><td></td><td></td><td></td><td></td><td></td>'}</tr>`}).join('');$('#monthlyWorkRows').innerHTML=data.work.map(r=>`<tr><td>Nov26</td>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('');const bad=data.server.filter(r=>r[5]!=='Normal');$('#monthlyNotes').innerHTML=bad.length?bad.map(r=>`<li>${esc(r[0])} · ${esc(r[1])}: ${esc(r[5])}</li>`).join(''):'<li>Seluruh hasil pengecekan dalam kondisi normal.</li><li>—</li><li>—</li>'}
 function show(p){$$('.page').forEach(x=>x.classList.toggle('active-page',x.id===p));$$('.nav[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===p));const n={dashboard:['OVERVIEW','Selamat pagi, Rifqi'],attendance:['OPERASIONAL','Absensi'],work:['OPERASIONAL','Laporan pekerjaan'],server:['INFRASTRUKTUR','Pengecekan server'],reimburse:['KEUANGAN','Reimbursement'],request:['PENGADAAN','Pengajuan barang'],monthly:['REKAP','Laporan bulanan'],settings:['SISTEM','Pengaturan']};$('#crumb').textContent=n[p][0];$('#pageTitle').textContent=n[p][1];scrollTo(0,0)}function toast(t){$('#toast').textContent=t;$('#toast').classList.remove('hidden');setTimeout(()=>$('#toast').classList.add('hidden'),2600)}
-function printDoc(m){if(m==='monthly'){print();return}const rooms={'server-lantai5':'Lantai 5','server-r610':'R.610 Kaca'},room=rooms[m]||'',module=room?'server':m,labels={attendance:'Absensi',work:'Laporan Pekerjaan',server:'Pengecekan Suhu Ruang Server',reimburse:'Surat Permohonan Reimbursement',request:'Pengajuan Barang'};if(!labels[module])return toast('Pilih modul laporan yang ingin dicetak terlebih dahulu.');const source=$('#'+module)?.querySelector('table'),w=open('','_blank','width=900,height=700');if(!w)return toast('Izinkan pop-up browser untuk mencetak laporan.');const copy=source.cloneNode(true);copy.querySelectorAll('tbody tr').forEach(tr=>{if(room&&!tr.children[1]?.textContent.includes(room))tr.remove()});copy.querySelectorAll('tr').forEach(tr=>{tr.lastElementChild?.remove();if(['reimburse','request'].includes(module))tr.children[5]?.remove()});let body=copy.outerHTML;if(module==='reimburse')body=`<p>Kepada Yth.<br><b>Manajer terkait</b></p><p>Berikut rincian pengajuan reimbursement periode November 2026.</p>${body}<p>Demikian pengajuan ini dibuat untuk dapat diproses.</p><p style="text-align:right;margin-top:42px">Pemohon,<br><br><br><b>Rifqi Muhammad Athallah</b></p>`;const title=room?`${labels[module]} — ${room}`:labels[module];w.document.write(`<!doctype html><title>${title}</title><style>body{font-family:Arial;color:#111;margin:34px}header{border-bottom:2px solid #172b4d;padding-bottom:12px;margin-bottom:22px}h1{font-size:21px;margin:0}p{font-size:13px;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #555;padding:8px;text-align:left;vertical-align:top}th{background:#e9edf2}img{max-height:30px;max-width:70px}@page{size:A4 portrait;margin:14mm}</style><header><h1>${title}</h1><p>Periode November 2026<br>Dicetak: ${new Date().toLocaleDateString('id-ID')}</p></header>${body}`);w.document.close();w.onafterprint=()=>setTimeout(()=>w.close(),150);setTimeout(()=>w.print(),250)}
+function printDoc(m){if(['server','server-lantai5','server-r610'].includes(m)){const room=$('#monthlyRoom');if(room&&m!=='server')room.value=m==='server-lantai5'?'Lantai 5':'R.610 Kaca';return openCanonicalTemperaturePrint();}if(m==='monthly'){print();return}const rooms={'server-lantai5':'Lantai 5','server-r610':'R.610 Kaca'},room=rooms[m]||'',module=room?'server':m,labels={attendance:'Absensi',work:'Laporan Pekerjaan',server:'Pengecekan Suhu Ruang Server',reimburse:'Surat Permohonan Reimbursement',request:'Pengajuan Barang'};if(!labels[module])return toast('Pilih modul laporan yang ingin dicetak terlebih dahulu.');const source=$('#'+module)?.querySelector('table'),w=open('','_blank','width=900,height=700');if(!w)return toast('Izinkan pop-up browser untuk mencetak laporan.');const copy=source.cloneNode(true);copy.querySelectorAll('tbody tr').forEach(tr=>{if(room&&!tr.children[1]?.textContent.includes(room))tr.remove()});copy.querySelectorAll('tr').forEach(tr=>{tr.lastElementChild?.remove();if(['reimburse','request'].includes(module))tr.children[5]?.remove()});let body=copy.outerHTML;if(module==='reimburse')body=`<p>Kepada Yth.<br><b>Manajer terkait</b></p><p>Berikut rincian pengajuan reimbursement periode November 2026.</p>${body}<p>Demikian pengajuan ini dibuat untuk dapat diproses.</p><p style="text-align:right;margin-top:42px">Pemohon,<br><br><br><b>Rifqi Muhammad Athallah</b></p>`;const title=room?`${labels[module]} — ${room}`:labels[module];w.document.write(`<!doctype html><title>${title}</title><style>body{font-family:Arial;color:#111;margin:34px}header{border-bottom:2px solid #172b4d;padding-bottom:12px;margin-bottom:22px}h1{font-size:21px;margin:0}p{font-size:13px;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #555;padding:8px;text-align:left;vertical-align:top}th{background:#e9edf2}img{max-height:30px;max-width:70px}@page{size:A4 portrait;margin:14mm}</style><header><h1>${title}</h1><p>Periode November 2026<br>Dicetak: ${new Date().toLocaleDateString('id-ID')}</p></header>${body}`);w.document.close();w.onafterprint=()=>setTimeout(()=>w.close(),150);setTimeout(()=>w.print(),250)}
 function input(l,t,v=''){return `<label>${l}<input type="${t}" value="${esc(v)}" required></label>`}function toInput(v=''){if(/^\d{2}\/\d{2}\/\d{4}$/.test(v)){const[a,b,c]=v.split('/');return `${c}-${b}-${a}`}const m=v.match(/(\d{1,2})\s+(\w+)\s+(\d{4})/);if(!m)return '';const mo={Jan:0,Feb:1,Mar:2,Apr:3,Mei:4,Jun:5,Jul:6,Agu:7,Sep:8,Okt:9,Nov:10,Des:11}[m[2].slice(0,3)]??10;return `${m[3]}-${String(mo+1).padStart(2,'0')}-${m[1].padStart(2,'0')}`}function human(v){if(!v)return '';const[y,m,d]=v.split('-');return `${d} ${['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][Number(m)-1]} ${y}`}
 function fields(m,r=[]){const choices=(list,value='')=>`<select required>${list.map(x=>`<option value="${x}" ${x===value?'selected':''}>${x}</option>`).join('')}</select>`;if(m==='server')return input('Tanggal','date',toInput(r[0]))+`<label>Ruangan${choices(['Lantai 5','R.610 Kaca'],r[1])}</label>`+input('Jam','time',r[2])+input('Suhu (°C)','number',String(r[3]||'').replace('°C',''))+input('Kelembaban (%)','number',String(r[4]||'').replace('%',''))+`<label>Upload paraf (PNG/JPG)<input id="signatureFile" type="file" accept="image/png,image/jpeg"></label>`;if(m==='work')return input('Tanggal','date',toInput(r[0]))+`<label>Kategori${choices(['Server','Network','Access Control','IP-PBX','CCTV','Lain-lain'],r[1])}</label>`+input('Judul','text',r[2])+`<label>Detail permasalahan<textarea rows="3" required>${esc(r[3]||'')}</textarea></label><label>Solusi<textarea rows="3" required>${esc(r[4]||'')}</textarea></label>`;if(m==='attendance')return input('Nama karyawan','text',r[0])+input('Tanggal','date',toInput(r[1]))+input('Jam masuk','time',r[2])+input('Jam pulang','time',r[3]);if(m==='reimburse')return input('Tanggal','date',toInput(r[1]))+input('Pemohon','text',r[2])+input('Keterangan','text',r[3])+input('Total biaya','number',String(r[4]||'').replace(/\D/g,''))+`<label>Status${choices(['Menunggu','Disetujui','Ditolak'],r[5]||'Menunggu')}</label>`;return input('Tanggal','date',toInput(r[1]))+input('Nama barang','text',r[2])+input('Jumlah','text',r[3])+input('Keperluan','text',r[4])+`<label>Status${choices(['Menunggu','Disetujui','Ditolak'],r[5]||'Menunggu')}</label>`}
 function modal(m,i=null){$('#modalTitle').textContent=(i===null?'Buat ':'Edit ')+({attendance:'absensi',work:'laporan pekerjaan',server:'pemeriksaan suhu server',reimburse:'pengajuan reimbursement',request:'pengajuan barang'}[m]);$('#formFields').innerHTML=fields(m,i===null?[]:data[m][i]);$('#modal').dataset.module=m;$('#modal').dataset.index=i===null?'':i;$('#modal').classList.remove('hidden')}
@@ -887,55 +887,39 @@ function openStableMonthlyTemperaturePrint(){
  */
 function openCanonicalTemperaturePrint(){
   const room=$('#monthlyRoom')?.value||'Lantai 5';
-  const month=Number($('#monthlyMonth')?.value||new Date().getMonth());
+  const month=Number($('#monthlyMonth')?.value??new Date().getMonth());
   const year=Number($('#monthlyYear')?.value||new Date().getFullYear());
-  const names=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-  const days=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
   const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
-  const details=read('ops-monthly-day-details');
-  const legacy=read('ops-monthly-leave-days');
-  const footerNotes=read('ops-monthly-footer-notes')[`${room}-${year}-${month}`]||[];
-  const assets=read('ops-shared-signatures');
-  const colors=monthlyTemperaturePrintColors();
-  const compact=value=>String(value||'').toLowerCase().replace(/ruang|server|lantai/g,'').replace(/[^a-z0-9]/g,'');
-  const dateId=(day)=>`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-  const markerId=day=>`${room}-${year}-${month}-${day}`;
-  const isLeave=value=>/izin|cuti/i.test(String(value||''));
-  const isHoliday=value=>/libur|tanggal merah/i.test(String(value||''));
-  const isNormal=value=>String(value||'').trim().toLowerCase()==='normal';
-  const safe=value=>esc(String(value||'').replace(/Â/g,''));
-  const signature=(value,label)=>String(value||'').startsWith('data:image/')?`<img src="${value}" alt="${label}">`:'';
-  const records=new Map();
-  data.server.forEach(record=>{
-    const parts=String(record?.[0]||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-    if(parts&&compact(record?.[1])===compact(room))records.set(`${parts[3]}-${parts[2].padStart(2,'0')}-${parts[1].padStart(2,'0')}`,record);
-  });
-  const lastDay=new Date(year,month+1,0).getDate();
-  const rows=Array.from({length:lastDay},(_,index)=>{
-    const day=index+1,date=new Date(year,month,day),marker=markerId(day),manual=details[marker],oldMarker=legacy[marker],record=records.get(dateId(day));
-    const official=window.opsIndonesianHolidays?.[dateId(day)],status=String(record?.[5]||'').trim();
-    const leave=manual?.kind==='leave'||oldMarker===true||oldMarker==='leave'||(!official&&isLeave(status));
-    const holiday=!leave&&(manual?.kind==='holiday'||oldMarker==='holiday'||Boolean(official)||isHoliday(status));
-    const weekend=[0,6].includes(date.getDay());
-    const rowClass=leave?'leave-row':(holiday||weekend?'holiday-row':'');
-    const prefix=`<td>${day}</td><td>${String(day).padStart(2,'0')}/${String(month+1).padStart(2,'0')}/${year}</td><td>${days[date.getDay()]}, ${day} ${names[month]} ${year}</td>`;
-    if(leave){
-      const reason=safe(manual?.note||status||'IZIN / CUTI');
-      return `<tr class="${rowClass}">${prefix}<td colspan="3" class="reason">${reason}</td><td></td><td></td><td></td></tr>`;
+  const options={
+    room,month,year,records:JSON.parse(JSON.stringify(data.server)),
+    details:read('ops-monthly-day-details'),legacy:read('ops-monthly-leave-days'),
+    holidays:window.opsIndonesianHolidays||{},assets:read('ops-shared-signatures'),
+    notes:read('ops-monthly-footer-notes')[`${room}-${year}-${month}`]||[],
+    styleHref:new URL('temperature-print.css?v=20261219-r64',location.href).href
+  };
+  const win=window.opsTemperaturePrint.openWindow();
+  if(!win)return toast('Izinkan pop-up browser untuk mencetak.');
+  win.document.open();win.document.write('<!doctype html><html lang="id"><title>Pratinjau cetak</title><body><p class="print-status" role="status">Menyiapkan pratinjau cetak...</p></body></html>');win.document.close();
+  const prepare=async()=>{
+    try{
+      const styleText=await window.opsTemperaturePrint.loadStyles(options.styleHref);
+      if(win.closed)return;
+      const html=window.opsTemperaturePrint.build({...options,styleText});
+      win.document.open();win.document.write(html);win.document.close();
+      win.onafterprint=()=>setTimeout(()=>win.close(),120);
+      win.addEventListener('keydown',event=>{if(event.key==='Escape')win.close();});
+      await Promise.all([...win.document.images].map(image=>image.decode()));
+      await win.document.fonts.ready;
+      if(win.closed)return;
+      void win.document.body.offsetHeight;
+      win.document.body.dataset.printReady='true';win.focus();win.print();
+    }catch(error){
+      if(win.closed)return;
+      const message=win.document.querySelector('.print-status');
+      message.hidden=false;message.textContent='Pratinjau belum siap: '+error.message+' Tutup pratinjau dan coba cetak kembali.';
     }
-    if(holiday||weekend)return `<tr class="${rowClass}">${prefix}<td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
-    const complete=Boolean(record)&&[record?.[2],record?.[3],record?.[4]].every(value=>String(value||'').trim()!==''),abnormal=complete&&!isNormal(status);
-    return `<tr>${prefix}<td>${safe(record?.[2])}</td><td>${safe(record?.[3])}</td><td>${safe(record?.[4])}</td><td>${complete&&!abnormal?'✓':''}</td><td>${abnormal?'✓':''}</td><td>${complete?signature(record?.[6]||assets.paraf,'Paraf pemeriksa'):''}</td></tr>`;
-  }).join('');
-  const noteRows=Array.from({length:5},(_,index)=>`<tr><td>${index+1}</td><td>${safe(footerNotes[index])}</td>${index===0?`<td rowspan="5" class="signature">${signature(assets.pelaksana,'Tanda tangan pelaksana')}<b>Rifqi Muhammad A</b><small>Tgl : ................................</small></td><td rowspan="5" class="signature">${signature(assets.approval,'Tanda tangan approval')}<b>Yuna Sukmana</b><small>Tgl : ................................</small></td>`:''}</tr>`).join('');
-  const win=window.open('','_blank');
-  if(!win){toast('Izinkan pop-up browser untuk mencetak.');return;}
-  win.document.open();
-  win.document.write(`<!doctype html><html data-allow-print-colors><head><meta charset="utf-8"><title>Pengecekan suhu ${esc(room)} ${names[month]} ${year}</title><style>@page{size:A4 portrait;margin:8mm 10mm}*{box-sizing:border-box}html,body{margin:0;color:#000;background:#fff;font-family:Arial,sans-serif}body{font-size:7.2pt}.title{text-align:center;font-size:13pt;font-weight:700;margin:0 0 .8mm}.period{text-align:center;margin:0 0 2mm;font-size:8pt}.legend{text-align:center;margin:0 0 2mm;font-size:6.8pt}.key{display:inline-block;width:8px;height:8px;border:1px solid #000;margin:0 3px -1px 9px}.key.red{background:${colors.weekend}!important}.key.yellow{background:${colors.leave}!important}table{width:100%;border-collapse:collapse;table-layout:fixed}.temperature th,.temperature td,.approval th,.approval td{border:1px solid #000;text-align:center;vertical-align:middle;padding:.55mm .5mm;line-height:1.08}.temperature th{background:${colors.header}!important;font-weight:700;height:6mm}.temperature th small{font-size:5.7pt}.temperature td{height:5.15mm;white-space:nowrap}.temperature th:nth-child(1){width:5%}.temperature th:nth-child(2){width:11%}.temperature th:nth-child(3){width:24%}.temperature th:nth-child(4){width:9%}.temperature th:nth-child(5){width:13%}.temperature th:nth-child(6){width:10%}.temperature th:nth-child(7),.temperature th:nth-child(8){width:9%}.temperature th:nth-child(9){width:10%}.temperature .reason{font-weight:800;letter-spacing:.1px;white-space:normal}.holiday-row td{background:${colors.weekend}!important}.leave-row td{background:${colors.leave}!important}.temperature img{display:block;max-width:9mm;max-height:4mm;margin:auto;object-fit:contain}.approval{margin-top:2.5mm}.approval th{background:${colors.header}!important}.approval td{height:5.4mm}.approval td:nth-child(1){width:5%}.approval td:nth-child(2){width:41%;text-align:left}.approval td:nth-child(3),.approval td:nth-child(4){width:27%}.approval .signature{vertical-align:bottom;text-align:center}.approval .signature img{display:block;max-width:26mm;max-height:12mm;margin:0 auto 1mm;object-fit:contain}.approval .signature b,.approval .signature small{display:block}.approval .signature small{margin-top:2mm}@media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}.temperature tr,.approval tr{break-inside:avoid;page-break-inside:avoid}}</style></head><body><h1 class="title">Pengecekan Bulanan Suhu Ruang Server (${esc(room)})</h1><p class="period">${names[month]} ${year}</p><p class="legend"><span class="key red"></span>Hari libur / tanggal merah <span class="key yellow"></span>Cuti / izin</p><table class="temperature"><thead><tr><th>No.</th><th>Tanggal</th><th>Hari / Tanggal</th><th>Jam</th><th>Suhu<br><small>(Low 18°C · High 27°C)</small></th><th>Kelembaban</th><th colspan="2">Keterangan</th><th>Paraf</th></tr><tr><th colspan="6"></th><th>Normal</th><th>Abnormal</th><th></th></tr></thead><tbody>${rows}</tbody></table><table class="approval"><thead><tr><th colspan="2">Catatan</th><th>Pengecekan di Server</th><th>Approval</th></tr></thead><tbody>${noteRows}</tbody></table></body></html>`);
-  win.document.close();
-  win.focus();
-  win.onafterprint=()=>setTimeout(()=>win.close(),120);
-  setTimeout(()=>win.print(),450);
+  };
+  prepare();
 }
 
 function installFinalPrintAndUiGuards(){

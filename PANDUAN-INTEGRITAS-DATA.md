@@ -122,6 +122,32 @@ Filter bulan hanya menampilkan periode terpilih; arsip bulan lain tetap tersimpa
 
 ## Pengujian lokal
 
+### Template cetak suhu r64
+
+Cetak bulanan Lantai 5 dan R.610 Kaca memakai satu template `reference-v1`
+di `dist/temperature-print.js` dan `dist/temperature-print.css`. Template mengikuti
+gambar referensi: satu baris header, tanggal lengkap, Normal/Abnormal dengan
+coretan pada pilihan yang tidak dipilih, lima catatan, area tanda tangan, nama,
+dan tanggal persetujuan terpisah. Tidak ada legenda atau baris periode tambahan.
+
+Ukuran kertas A4 portrait dengan lebar tabel 202 mm. Warna header abu-abu,
+hari libur merah, izin/cuti kuning, serta header catatan putih ditetapkan pada
+template agar hasilnya konsisten. Pengaturan warna cetak lama tetap tersimpan,
+tetapi tidak digunakan untuk formulir ini. Tombol cetak di panel pemeriksaan,
+pengaturan bulanan, dan pemanggilan cetak ruangan lama menuju template yang sama.
+
+Jendela cetak dibuka langsung dari klik pengguna. CSS dimuat melalui aplikasi
+dan disematkan ke pratinjau; paraf serta tanda tangan tersimpan ditunggu hingga
+selesai dimuat sebelum dialog cetak dibuka. Jika template atau gambar gagal
+dimuat, pratinjau menampilkan pesan untuk mencoba kembali. Tanda tangan tidak
+dibuat otomatis dan data pemeriksaan tidak diubah oleh proses cetak.
+
+`tests/temperature-reference.cjs` dijalankan oleh suite regresi. Uji memeriksa
+kedua ruangan untuk bulan 28, 29, 30, dan 31 hari: delapan PDF satu halaman A4,
+warna pada media cetak, proporsi tabel/header/footer, paraf, tanda tangan,
+serta teks dan gambar yang tetap di dalam sel. Uji cache lama dijalankan melalui
+`tests/temperature-print.cjs`. Hasil printer fisik perlu diperiksa setelah deploy.
+
 Node 22+ dan Chrome diperlukan. `tests/data-integrity.cjs` memakai database
 sementara, file CSV/XLSX sintetis, dan parser SheetJS asli. Unduh parser pengujian
 ke file sementara `ops-test-xlsx.js` sebelum menjalankannya:
