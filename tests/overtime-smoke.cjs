@@ -1,0 +1,104 @@
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright-core');
+
+const url = process.env.OPS_TEST_URL;
+const storageKey = 'ops-overtime-notes';
+const employee = 'QA Overtime';
+const serverKey = employee + '|2026-11-16';
+const browserKey = employee + '|2026-11-18';
+const clearedKey = employee + '|2026-11-21';
+const serverNotes = { [serverKey]: 'Libur nasional – catatan dari server', [clearedKey]: '' };
+const browserNotes = { [serverKey]: 'Versi lama', [browserKey]: 'Cuti bersama – catatan dari browser', [clearedKey]: 'Sudah dihapus' };
+
+async function state(body) {
+  const response = await fetch(url + '/api/state', body ? {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+  } : undefined);
+  assert(response.ok, await response.clone().text());
+  return response.json();
+}
+
+async function run() {
+  const before = await state();
+  await state({
+    data: { ...before.data, attendance: [
+      [employee, '16/11/2026', '08:16', '17:09:22', 'Hadir'],
+      [employee, '2026-11-18', '08:28', '20:03:52', 'Hadir'],
+      [employee, '21 Nov 2026', '22:00:30', '02:00', 'Hadir'],
+      [employee, '24 Nov 2026', '08:00', '17:09:99', 'Hadir']
+    ] },
+    preferences: { [storageKey]: JSON.stringify(serverNotes) }
+  });
+  const browser = await chromium.launch({
+    executablePath: process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    headless: true
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(({ key, notes }) => {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(notes));
+      const open = window.open.bind(window);
+      window.open = (...args) => {
+        const popup = open(...args);
+        if (popup) popup.print = () => {};
+        return popup;
+      };
+    }, { key: storageKey, notes: browserNotes });
+    await page.goto(url);
+    if (await page.locator('#login').isVisible()) {
+      await page.locator('#password').fill('admin123');
+      await page.locator('#loginBtn').click();
+    }
+    const selectPeriod = async () => {
+      await page.evaluate(() => window.opsDatabaseReady);
+      await page.locator('.nav[data-page="overtime"]').click();
+      await page.locator('#otEmployee').selectOption(employee,{timeout:5000}).catch(async error=>{
+        throw new Error(error.message+' '+JSON.stringify(await page.evaluate(()=>({
+          options:[...document.querySelector('#otEmployee').options].map(option=>option.value),
+          employees:data.attendance.map(row=>row[0])
+        })))+' '+errors.join(' | '));
+      });
+      await page.locator('#otStart').fill('2026-11-16');
+      await page.locator('#otEnd').fill('2026-12-15');
+    };
+    const note = key => page.locator(`input[data-note-key="${key}"]`);
+    await selectPeriod();
+    await page.waitForFunction(() => document.querySelector('#otHours').textContent === '8j 27m');
+    assert.equal(await page.locator('#otWorkHours').innerText(), '24j 27m');
+    assert.equal(await page.locator('#otAmount').innerText(), 'Rp50.700');
+    assert.equal(await note(serverKey).inputValue(), serverNotes[serverKey]);
+    assert.equal(await note(browserKey).inputValue(), browserNotes[browserKey]);
+    assert.equal(await note(clearedKey).inputValue(), '');
+    await page.evaluate(() => window.opsSaveState());
+    assert.equal(JSON.parse((await state()).preferences[storageKey])[browserKey], browserNotes[browserKey]);
+
+    await note(browserKey).fill('Keterangan lembur baru');
+    const [saved] = await Promise.all([
+      page.waitForResponse(response => response.url() === url + '/api/state' && response.request().method() === 'POST'),
+      note(browserKey).press('Tab')
+    ]);
+    assert(saved.ok());
+    await page.reload();
+    await selectPeriod();
+    assert.equal(await note(browserKey).inputValue(), 'Keterangan lembur baru');
+
+    const [popup] = await Promise.all([page.waitForEvent('popup'), page.locator('#otPrint').click()]);
+    const printed = await popup.locator('body').innerText();
+    assert.match(printed, /24j 27m/);
+    assert.match(printed, /8j 27m/);
+    assert(printed.includes(serverNotes[serverKey]));
+    assert.match(printed, /Keterangan lembur baru/);
+    await popup.close();
+    await page.locator('.nav[data-page="employees"]').click();
+    await page.locator(`[data-employee-open="${employee}"]`).click();
+    assert.equal(await page.locator('#employeeDetailWork').innerText(), '24j 27m');
+    assert.deepEqual(errors, []);
+    console.log('PASS: overtime totals with seconds and overnight shifts, recovered notes, save/reload, print and employee profile');
+  } finally {
+    await browser.close();
+  }
+}
+
+run().catch(error => { console.error(error); process.exitCode = 1; });

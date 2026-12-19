@@ -18,7 +18,7 @@ const { mergeRows, mergeState, mergePreferences } = require('./dist/data-integri
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.19-r64';
+const buildVersion = '2026.12.19-r65';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -537,7 +537,7 @@ function normalizeDatabaseCalendarLabels(database) {
   }
   // Penanda kalender juga tersimpan sebagai JSON preferences. Bersihkan di
   // server agar cache lama tidak pernah dikirim kembali ke browser/cetakan.
-  const calendarPreferences = new Set(['ops-monthly-day-details', 'ops-attendance-day-markers', 'ops-overtime-notes', 'ops-report-data']);
+  const calendarPreferences = new Set(['ops-monthly-day-details', 'ops-attendance-day-markers', 'ops-report-data']);
   for (const [key, raw] of Object.entries(database.preferences || {})) {
     if (!calendarPreferences.has(key) || typeof raw !== 'string') continue;
     try {
