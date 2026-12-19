@@ -7,9 +7,16 @@
   const today=()=>new Date().toISOString().slice(0,10);
   const niceDate=value=>{const date=new Date(`${value}T00:00:00`);return Number.isNaN(date)?'—':date.toLocaleDateString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric'});};
   const read=()=>{try{const value=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(value)?value.filter(row=>row&&row.id&&['checklist','speedtest'].includes(row.type)):[]}catch{return[]}};
-  let entries=read(),active='checklist',internetState={endpoint:'',configured:false},ready=false,page=1,writeQueue=Promise.resolve();
-  const api=async(path,options={})=>{const response=await fetch(path,{headers:{'content-type':'application/json',...(options.headers||{})},...options});const payload=await response.json().catch(()=>({ok:false,error:'Respons database tidak valid.'}));if(!response.ok||!payload.ok)throw new Error(payload.error||'Database lokal tidak dapat diakses.');return payload;};
-  const persistRemote=()=>{const snapshot=JSON.stringify({entries});writeQueue=writeQueue.catch(()=>{}).then(()=>api('/api/internet/state',{method:'POST',body:snapshot}));return writeQueue;};
+  let entries=read(),active='checklist',internetState={endpoint:'',configured:false},ready=false,page=1,writeQueue=Promise.resolve(),remoteBaseline=[];
+  const api=async(path,options={})=>{const response=await fetch(path,{...options,headers:{'content-type':'application/json',...(options.headers||{})},signal:AbortSignal.timeout(65000)});const payload=await response.json().catch(()=>({ok:false,error:'Respons database tidak valid.'}));if(!response.ok||!payload.ok)throw new Error(payload.error||'Database lokal tidak dapat diakses.');return payload;};
+  const persistRemote=()=>{
+    writeQueue=writeQueue.catch(()=>{}).then(async()=>{
+      const sent=JSON.parse(JSON.stringify(entries));
+      const result=await api('/api/internet/state',{method:'POST',body:JSON.stringify({entries:sent,baseEntries:remoteBaseline})});
+      entries=window.opsDataIntegrity.mergeRows(result.entries,entries,sent,'Internet');remoteBaseline=JSON.parse(JSON.stringify(result.entries));
+    });
+    return writeQueue;
+  };
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(entries));}catch{syncStatus('Cache browser penuh; menyimpan ke database.');}persistRemote().catch(error=>syncStatus(`Data belum tersimpan di database: ${error.message}`));return true;};
   const main=document.querySelector('main'),nav=document.querySelector('.sidebar nav');
   if(!main||!nav||$('#internet'))return;
@@ -25,7 +32,21 @@
   const syncStatus=text=>{const node=$('#internetSyncStatus');if(node)node.textContent=text;};
   const jsonp=(endpoint,params)=>new Promise((resolve,reject)=>{const callback=`opsInternet_${Date.now()}_${Math.random().toString(36).slice(2)}`,url=new URL(endpoint,location.origin);Object.entries({...params,callback}).forEach(([name,value])=>url.searchParams.set(name,value));const script=document.createElement('script');let timeout=0;const clean=()=>{clearTimeout(timeout);script.remove();delete window[callback];};window[callback]=payload=>{clean();resolve(payload);};script.onerror=()=>{clean();reject(new Error('Deployment Web App belum menyediakan doGet. Deploy versi baru Apps Script, lalu gunakan URL /exec.'));};timeout=setTimeout(()=>{clean();reject(new Error('Web App tidak mengirim JSONP. Pastikan doGet dan parameter callback dipublikasikan pada deployment.'));},15000);script.src=url.toString();document.head.append(script);});
   const normalizeRemote=row=>{const type=row?.type==='speedtest'?'speedtest':'checklist',date=String(row?.date||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;const base={type,date,area:String(row.area||'Lantai 5').trim()||'Lantai 5',status:String(row.status||'Up').trim()||'Up',notes:String(row.notes||'').trim(),paraf:String(row.paraf||'').trim(),sourceKey:String(row.sourceKey||'').trim()};return type==='speedtest'?{...base,morningTime:String(row.morningTime||'').trim(),morningSpeed:String(row.morningSpeed||'').trim(),afternoonTime:String(row.afternoonTime||'').trim(),afternoonSpeed:String(row.afternoonSpeed||'').trim()}:{...base,activity:String(row.activity||'Pengecekan internet').trim(),time:String(row.time||'').trim()};};
-  async function pullSheet(){if(!internetState.configured)return syncStatus('Simpan URL dan token terlebih dahulu.');try{syncStatus('Mengambil checklist dan speedtest dari spreadsheet…');const payload=await jsonp('/api/internet/jsonp',{});if(!payload?.ok)throw new Error(payload?.message||'Respons Web App tidak valid.');if(payload.service!=='checklist_internet')throw new Error('Endpoint bukan deployment Checklist Internet yang benar.');const incoming=(payload.rows||[]).map(normalizeRemote).filter(Boolean);const existing=new Map(entries.filter(row=>row.sourceKey).map(row=>[row.sourceKey,row]));incoming.forEach(row=>{const previous=row.sourceKey&&existing.get(row.sourceKey);if(!previous){const added={...row,id:`internet-${Date.now()}-${Math.random().toString(36).slice(2,9)}`};entries.unshift(added);if(row.sourceKey)existing.set(row.sourceKey,added);}else Object.assign(previous,row);});await persistRemote();try{localStorage.setItem(key,JSON.stringify(entries));}catch{}render();syncStatus(`${incoming.length} data spreadsheet berhasil ditarik dan disimpan di database.`);}catch(error){syncStatus(`Gagal: ${error.message}`);}}
+  async function pullSheet(){
+    if(!internetState.configured)return syncStatus('Simpan URL dan token terlebih dahulu.');
+    const button=$('#internetSheetPull');if(button.disabled)return;button.disabled=true;
+    try{
+      await writeQueue;
+      syncStatus('Mengambil checklist dan speedtest dari spreadsheet...');
+      const before=JSON.parse(JSON.stringify(entries));
+      const payload=await api('/api/internet/sync',{method:'POST',body:'{}'});
+      entries=window.opsDataIntegrity.mergeRows(payload.entries,entries,before,'Internet');remoteBaseline=JSON.parse(JSON.stringify(payload.entries));
+      try{localStorage.setItem(key,JSON.stringify(entries));}catch{}
+      page=1;render();syncStatus(`${payload.rows} data spreadsheet berhasil ditarik dan disimpan di database.`);
+    }catch(error){syncStatus(`Gagal: ${error.message}`);}
+    finally{button.disabled=false;}
+  }
+
   const addNav=()=>{
     const container=nav.querySelector('#reportFolder .sidebar-folder-submenu')||nav;
     if(container.querySelector('[data-page="internet"]'))return;
@@ -69,5 +90,5 @@
   section.addEventListener('input',event=>{if(event.target.closest('.internet-filter')){page=1;render();}});section.addEventListener('change',event=>{if(event.target.matches('[data-internet-color]')){const value=colors();value[event.target.dataset.internetColor]=event.target.value;localStorage.setItem(colorKey,JSON.stringify(value));applyColors();}if(event.target.closest('.internet-filter')){page=1;render();}});$('#internetModal').addEventListener('change',event=>{if(event.target.matches('[data-speed-scan]'))scanSpeedScreenshot(event.target);});$('#internetModal').addEventListener('click',event=>{if(event.target.id==='internetModal'||event.target.closest('[data-internet-close]')){event.stopPropagation();close();}});
   render();
   section.querySelectorAll('#internetAdd,#internetDeleteAll,#internetSheetPull').forEach(button=>button.disabled=true);
-  (async()=>{try{const result=await api('/api/internet/state');let legacy={};try{legacy=JSON.parse(localStorage.getItem('ops-internet-sheet-config')||'{}');}catch{}if(!result.state?.configured&&legacy.token){const config=await api('/api/internet/config',{method:'POST',body:JSON.stringify(legacy)});showConnection(config.state);}else showConnection(result.state);if(!result.initialized){const merged=new Map();[...(result.entries||[]),...entries].forEach(row=>merged.set(row.sourceKey?`source:${row.sourceKey}`:`id:${row.id}`,row));entries=[...merged.values()];await persistRemote();}else entries=result.entries||[];try{localStorage.setItem(key,JSON.stringify(entries));}catch{}ready=true;section.querySelectorAll('#internetAdd,#internetDeleteAll,#internetSheetPull').forEach(button=>button.disabled=false);render();syncStatus(`${entries.length} data tersimpan di database lokal.`);}catch(error){syncStatus(`Database belum siap: ${error.message}. Data browser tetap dipertahankan.`);}})();
+  (async()=>{try{const result=await api('/api/internet/state');let legacy={};try{legacy=JSON.parse(localStorage.getItem('ops-internet-sheet-config')||'{}');}catch{}if(!result.state?.configured&&legacy.token){const config=await api('/api/internet/config',{method:'POST',body:JSON.stringify(legacy)});showConnection(config.state);}else showConnection(result.state);remoteBaseline=JSON.parse(JSON.stringify(result.entries||[]));if(!result.initialized){const merged=new Map();[...(result.entries||[]),...entries].forEach(row=>merged.set(row.sourceKey?`source:${row.sourceKey}`:`id:${row.id}`,row));entries=[...merged.values()];await persistRemote();}else entries=result.entries||[];try{localStorage.setItem(key,JSON.stringify(entries));}catch{}ready=true;section.querySelectorAll('#internetAdd,#internetDeleteAll,#internetSheetPull').forEach(button=>button.disabled=false);render();syncStatus(`${entries.length} data tersimpan di database lokal.`);}catch(error){syncStatus(`Database belum siap: ${error.message}. Data browser tetap dipertahankan.`);}})();
 })();

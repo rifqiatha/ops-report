@@ -14,11 +14,11 @@ const path = require('node:path');
 const { createReadStream } = require('node:fs');
 const { URL } = require('node:url');
 const { DatabaseSync } = require('node:sqlite');
-const { mergeState, mergePreferences } = require('./dist/data-integrity.js');
+const { mergeRows, mergeState, mergePreferences } = require('./dist/data-integrity.js');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.19-r60';
+const buildVersion = '2026.12.19-r61';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -747,7 +747,7 @@ async function callWorkSheet(endpoint, token) {
   const target = new URL(endpoint);
   target.searchParams.set('token', token);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 90000);
+  const timeout = setTimeout(() => controller.abort(), 25000);
   try {
     let response;
     try { response = await fetch(target, { signal: controller.signal, headers: { accept: 'application/json' } }); }
@@ -803,6 +803,34 @@ async function syncWork() {
     await writeDatabase(database);
     throw error;
   }
+}
+
+async function syncInternet() {
+  const database=await readDatabase(),config=database.internetSync||{};
+  if(!config.endpoint||!config.token)throw new Error('Koneksi spreadsheet Internet belum lengkap.');
+  const target=new URL(config.endpoint);target.searchParams.set('token',config.token);
+  const response=await fetch(target,{signal:AbortSignal.timeout(25000),headers:{accept:'application/json'}});
+  if(!response.ok)throw new Error(`Spreadsheet Internet: HTTP ${response.status}`);
+  const payload=await readSheetJson(response,'Spreadsheet Internet');
+  if(!payload.ok||payload.service!=='checklist_internet'||!Array.isArray(payload.rows))throw new Error(payload.message||'Endpoint bukan deployment Checklist Internet yang benar.');
+  const row=await readPayload('internet_state');
+  const existing=new Map((row?JSON.parse(row.payload):safeData(database.data||{}).internet).map(item=>[item.sourceKey||item.id,item]));
+  const imported=payload.rows.map(item=>{
+    const type=item.type==='speedtest'?'speedtest':'checklist';
+    const sourceKey=String(item.sourceKey||[type,item.date,item.area||'Lantai 5',item.time||'',item.activity||''].join('|'));
+    const previous=existing.get(sourceKey);
+    const record=normalInternetRow({...item,type,sourceKey,id:previous?.id||`internet-${require('node:crypto').randomUUID()}`});
+    if(!record)throw new Error('Tanggal atau format baris Internet tidak valid. Arsip lama dipertahankan.');
+    return record;
+  });
+  imported.forEach(item=>existing.set(item.sourceKey,item));
+  const entries=[...existing.values()];
+  if(entries.length>10000)throw new Error('Batas 10.000 baris Internet terlampaui.');
+  const updatedAt=new Date().toISOString();
+  await writePayload('internet_state',JSON.stringify(entries),updatedAt);
+  database.internetSync.lastSyncAt=updatedAt;database.internetSync.lastError=null;
+  await writeDatabase(database);
+  return {ok:true,rows:imported.length,entries,updatedAt};
 }
 
 /* ===== Asisten AI (FreeLLMAPI) =====
@@ -1033,12 +1061,19 @@ async function handleRequest(request, response) {
     if (requestUrl.pathname === '/api/internet/state' && request.method === 'POST') {
       const body = await requestBody(request);
       if (!Array.isArray(body.entries)) throw new Error('Format data Internet tidak valid.');
-      const cleaned = body.entries.map(normalInternetRow);
+      let cleaned = body.entries.map(normalInternetRow);
       if (cleaned.some(row => !row)) throw new Error('Ada data Internet yang tidak valid; tidak ada data yang disimpan.');
+      if(body.baseEntries){
+        if(!Array.isArray(body.baseEntries)||body.baseEntries.some(row=>!normalInternetRow(row)))throw new Error('Acuan Internet tidak valid.');
+        const prior=await readPayload('internet_state');
+        cleaned=mergeRows(prior?JSON.parse(prior.payload):[],cleaned,body.baseEntries,'Internet');
+      }
+      if(cleaned.length>10000)throw new Error('Batas 10.000 baris Internet terlampaui.');
       const updatedAt = new Date().toISOString();
       await writePayload('internet_state',JSON.stringify(cleaned),updatedAt);
       return json(response, 200, { ok: true, entries:cleaned, updatedAt });
     }
+    if (requestUrl.pathname === '/api/internet/sync' && request.method === 'POST') return json(response,200,await syncInternet());
     if (requestUrl.pathname === '/api/internet/config' && request.method === 'POST') {
       const body = await requestBody(request), database = await readDatabase();
       const endpoint = String(body.endpoint || database.internetSync?.endpoint || '').trim();

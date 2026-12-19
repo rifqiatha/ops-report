@@ -8,6 +8,7 @@
     return result;
   }
   async function refresh(module) {
+    if(module==='attendance')return; // Attendance imports appear as records in the table.
     const section = document.getElementById(module);
     if (!section) return;
     let panel = section.querySelector('.attachment-archive');

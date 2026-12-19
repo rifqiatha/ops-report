@@ -12,22 +12,25 @@
         result[module] = incoming;
         continue;
       }
-      const before = new Map((baseline[module] || []).map(row => [signature(row), row]));
+      result[module] = mergeRows(current[module] || [], incoming, baseline[module] || [], module);
+    }
+    return result;
+  }
+  function mergeRows(current, incoming, baseline, label='data') {
+      const before = new Map(baseline.map(row => [signature(row), row]));
       const after = new Map(incoming.map(row => [signature(row), row]));
-      const live = new Map((current[module] || []).map(row => [signature(row), row]));
+      const live = new Map(current.map(row => [signature(row), row]));
       for (const key of before.keys()) {
         if (after.has(key)) continue;
         if (!live.has(key)) {
-          const error = new Error(`Data ${module} sudah berubah di perangkat lain. Muat ulang sebelum menyimpan perubahan yang sama.`);
+          const error = new Error(`Data ${label} sudah berubah di perangkat lain. Muat ulang sebelum menyimpan perubahan yang sama.`);
           error.status = 409;
           throw error;
         }
         live.delete(key);
       }
       for (const [key, row] of after) if (!before.has(key)) live.set(key, row);
-      result[module] = [...live.values()];
-    }
-    return result;
+      return [...live.values()];
   }
   function dateKey(value) {
     if (value instanceof Date) return `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;
@@ -74,7 +77,7 @@
     }
     return merged;
   }
-  const api = { mergeState, mergePreferences, mergeAttendance, dateKey };
+  const api = { mergeRows, mergeState, mergePreferences, mergeAttendance, dateKey };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.opsDataIntegrity = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

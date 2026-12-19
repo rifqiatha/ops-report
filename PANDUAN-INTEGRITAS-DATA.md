@@ -1,4 +1,22 @@
-# Impor dan penyimpanan data (r60)
+# Impor, penarikan spreadsheet dan penyimpanan data (r61)
+
+Tombol tarik Suhu Server dan Laporan Pekerjaan sekarang melewati alur backend
+yang sama: simpan perubahan tertunda, tarik sumber, baca arsip server terbaru,
+perbarui tampilan beserta snapshot penyimpanan. Snapshot disalin terpisah dari
+baris yang sedang diedit. Handler JSONP lama yang mengambil alih tombol sudah
+dihapus. Endpoint, token, dan jadwal suhu tersimpan dipertahankan saat membuka form.
+
+Penarikan Checklist/Speedtest Internet menggunakan `/api/internet/sync` dan
+arsip tersendiri, dengan perlindungan terhadap penyimpanan bersamaan. Respons
+HTML login Google dilaporkan sebagai kesalahan deployment, bukan dianggap data.
+Kegagalan salah satu sumber suhu tidak menghapus ruangan yang masih tersimpan.
+Permintaan browser dibatasi 65 detik; penarikan Google di server 25 detik.
+Kegagalan simpan ditampilkan di header dan perubahan dapat dicoba simpan kembali.
+
+Angka lampiran adalah jumlah berkas asli, bukan jumlah baris spreadsheet. Panel
+lampiran kosong tidak lagi ditampilkan pada Absensi. Data absensi dilihat dari
+jumlah arsip dan tabel, termasuk periode yang dipilih. Parser juga mengenali
+kolom `Employee Name`, `Nama Karyawan`, `Check In`, dan `Check Out`.
 
 Impor Absensi dan Unggah File pada halaman Absensi menerima CSV, XLS, XLSX.
 Semua lembar di setiap workbook diproses. Nama depan dan belakang digabung,
@@ -74,9 +92,13 @@ ke file sementara `ops-test-xlsx.js` sebelum menjalankannya:
 ```powershell
 Invoke-WebRequest 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js' -OutFile (Join-Path $env:TEMP 'ops-test-xlsx.js')
 node tests/data-integrity.cjs
+node tests/spreadsheet-sync.cjs
 node tests/regression-suite.cjs
 node tests/temperature-print.cjs
 ```
 
+Uji spreadsheet memakai server nyata dan respons sumber simulasi melalui preload
+khusus pengujian. Uji mencakup klik tombol, perubahan tertunda, edit sesudah tarik,
+kegagalan parsial, respons HTML, simpan ulang sesudah gagal jaringan, dan reload.
 Suite ini tidak memanggil spreadsheet produksi maupun FreeLLMAPI produksi.
 Koneksi Google, MySQL CasaOS, dan model AI perlu diverifikasi pada host setelah deploy.

@@ -2073,10 +2073,12 @@ function installServerDatabaseBridge(){
   const preferenceKeys=()=>Object.keys(localStorage).filter(key=>key.startsWith('ops-')&&!['ops-internet-report-data','ops-internet-sheet-config','ops-report-data','ops-report-login-users','ops-report-login-background-slides','ops-report-session','ops-report-local-login-paused','ops-google-sheets-temperature-sync','ops-google-sheets-temperature-sync-dual'].includes(key));
   const snapshotPreferences=()=>Object.fromEntries(preferenceKeys().map(key=>[key,localStorage.getItem(key)]));
   const request=async(path,options={})=>{
-    const response=await fetch(path,{headers:{'content-type':'application/json',...(options.headers||{})},...options});
-    const payload=await response.json().catch(()=>({ok:false,error:'Respons database tidak valid.'}));
-    if(!response.ok||!payload.ok)throw new Error(payload.error||'Database tidak dapat dihubungi.');
-    return payload;
+    try{
+      const response=await fetch(path,{...options,headers:{'content-type':'application/json',...(options.headers||{})},signal:options.signal||AbortSignal.timeout(65000)});
+      const payload=await response.json().catch(()=>({ok:false,error:'Respons database tidak valid.'}));
+      if(!response.ok||!payload.ok){const error=new Error(payload.error||'Database tidak dapat dihubungi.');error.status=response.status;throw error;}
+      return payload;
+    }catch(error){if(error.name==='TimeoutError')throw new Error('Server belum merespons dalam 65 detik. Data browser dipertahankan; periksa koneksi lalu coba lagi.');throw error;}
   };
   let databaseReady=false,writeTimer=0,hydrating=false,baseline={},baselinePreferences={},lastSaved='',writeChain=Promise.resolve();
   const saveIndicator=document.createElement('button');saveIndicator.type='button';saveIndicator.className='database-save-indicator';saveIndicator.setAttribute('aria-live','polite');saveIndicator.textContent='Memeriksa data';saveIndicator.title='Status penyimpanan. Klik untuk mencoba menyimpan kembali.';
@@ -2098,7 +2100,7 @@ function installServerDatabaseBridge(){
       // Retain changes made during the request and rows added by another device.
       if(result.data){
         const reconciled=window.opsDataIntegrity.mergeState(result.data,snapshot(),sent);
-        Object.assign(data,reconciled);baseline=result.data;
+        Object.assign(data,reconciled);baseline=JSON.parse(JSON.stringify(result.data));
       }else baseline=sent;
       baselinePreferences=result.preferences||preferences;
       lastSaved=fingerprint;
@@ -2115,7 +2117,37 @@ function installServerDatabaseBridge(){
     clearTimeout(writeTimer);
     writeTimer=setTimeout(()=>writeState().catch(()=>{}),450);
   };
-  window.opsSaveState=async()=>{await window.opsDatabaseReady;clearTimeout(writeTimer);return writeState();};
+  window.opsSaveState=async()=>{await window.opsDatabaseReady;if(hydrating)await syncChain;clearTimeout(writeTimer);return writeState();};
+  let syncChain=Promise.resolve();
+  window.opsRunServerSync=path=>{
+    const execute=async()=>{
+      await window.opsSaveState();
+      clearTimeout(writeTimer);
+      const before=snapshot(),beforePreferences=snapshotPreferences();
+      hydrating=true;
+      try{
+        const result=await request(path,{method:'POST',body:'{}'});
+        const state=await request('/api/state');
+        if(!state.data)throw new Error('Server tidak mengembalikan arsip hasil sinkronisasi.');
+        const reconciled=window.opsDataIntegrity.mergeState(state.data,snapshot(),before);
+        Object.assign(data,reconciled);
+        baseline=JSON.parse(JSON.stringify(state.data));
+        const localPreferences=snapshotPreferences();
+        Object.entries(state.preferences||{}).forEach(([key,value])=>{
+          if(preferenceKeys().includes(key)&&localPreferences[key]===beforePreferences[key])originalSetItem.call(localStorage,key,value);
+        });
+        baselinePreferences={...(state.preferences||{})};
+        lastSaved=JSON.stringify({data:baseline,preferences:snapshotPreferences()});
+        browserPersist();
+        normalizeStoredCalendarLabels();
+        render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+        savedStatus('saved','Tersimpan');
+        return result;
+      }finally{hydrating=false;queueWrite();}
+    };
+    syncChain=syncChain.catch(()=>{}).then(execute);
+    return syncChain;
+  };
   const flushWrite=()=>{
     if(!databaseReady||hydrating)return;
     clearTimeout(writeTimer);
@@ -2147,6 +2179,8 @@ function installServerDatabaseBridge(){
     const sync=state.temperatureSync;
     $('#googleSheetsTemperatureSyncDual')?.classList.toggle('connection-ready',Boolean(sync?.configured));
     if(sync?.configured){
+      if(sync.endpoints?.r610)$('#googleSheetsR610Endpoint').value=sync.endpoints.r610;
+      if(sync.endpoints?.lantai5)$('#googleSheetsLantai5Endpoint').value=sync.endpoints.lantai5;
       $('#googleSheetsDualAuto').checked=Boolean(sync.automatic);
       $('#googleSheetsR610Token').value='';
       $('#googleSheetsLantai5Token').value='';
@@ -2183,14 +2217,13 @@ function installServerDatabaseBridge(){
     try{
       await saveConnection(false);
       status('Server database sedang mengambil data dua spreadsheet satu kali…');
-      const result=await request('/api/temperature/sync',{method:'POST',body:'{}'});
-      const state=await request('/api/state');
-      hydrating=true;Object.assign(data,state.data||{});baseline=snapshot();lastSaved="";normalizeStoredCalendarLabels();hydrating=false;render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+      const result=await window.opsRunServerSync('/api/temperature/sync');
       status(`Tersimpan di database: ${result.rows} baris • ${new Date(result.updatedAt).toLocaleString('id-ID')}${result.partial?' • sebagian sumber gagal':''}`);
       toast('Sinkronisasi selesai dan tersimpan di database.');
     }catch(error){status(`Sinkronisasi gagal: ${error.message}`);toast('Sinkronisasi database gagal.');}
     finally{if(button)button.disabled=false;}
   };
+  window.opsSyncTemperature=sync;
   const bind=()=>{
     const auto=$('#googleSheetsDualAuto'),save=$('#googleSheetsDualSave'),syncButton=$('#googleSheetsDualSync');
     if(!auto||!save||!syncButton)return setTimeout(bind,0);
@@ -2468,7 +2501,15 @@ function installMonthlyParafAndWorkReport(){
   const printWork=()=>{const list=filtered(),period=$('#workFilterPeriod')?.selectedOptions?.[0]?.textContent||'Semua periode',category=$('#workFilterCategory')?.value||'Semua kategori';const rows=list.map(({row},index)=>{const d=parseDate(row[0]),month=Number.isNaN(d.getTime())?'—':d.toLocaleDateString('id-ID',{month:'short',year:'2-digit'});return `<tr><td>${index+1}</td><td>${esc(month)}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td></tr>`}).join('')||'<tr><td colspan="7">Tidak ada data sesuai filter.</td></tr>';const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Laporan Pekerjaan</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:8pt Arial;color:#000}h1{text-align:center;font-size:15pt;margin:0 0 2mm}p{text-align:center;margin:0 0 5mm}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #222;padding:1.4mm;vertical-align:top;overflow-wrap:anywhere}th{background:#c9c9c9;text-align:center;font-weight:700}th:nth-child(1){width:5%}th:nth-child(2){width:8%}th:nth-child(3){width:10%}th:nth-child(4){width:10%}th:nth-child(5){width:22%}th:nth-child(6),th:nth-child(7){width:22.5%}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><h1>LAPORAN PEKERJAAN</h1><p><b>Periode:</b> ${esc(period)} &nbsp; | &nbsp; <b>Kategori:</b> ${esc(category)}</p><table><thead><tr><th>No.</th><th>Bulan</th><th>Tanggal</th><th>Kategori</th><th>Judul</th><th>Detail Permasalahan</th><th>Solusi</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);win.document.close();setTimeout(()=>win.print(),250);};
   const showSavedTokenState=state=>{const panel=$('#workSheetSync'),input=$('#workSheetToken');panel?.classList.toggle('connection-ready',Boolean(state?.configured));if(input&&state?.configured){input.value='';input.placeholder='✓ Token tersimpan di database lokal';}status(state?.configured?(state.lastSyncAt?`Token tersimpan · sinkron terakhir ${new Date(state.lastSyncAt).toLocaleString('id-ID')}`:'Token tersimpan di database lokal. Koneksi siap digunakan.'):'Masukkan token lalu simpan koneksi.');};
   const saveConfig=async()=>{const endpoint=$('#workSheetEndpoint').value.trim(),token=$('#workSheetToken').value.trim();if(!isWorkWebApp(endpoint))throw new Error('Gunakan URL Web App yang berakhiran /exec, bukan URL Library (/macros/library/).');const result=await call('/api/work/config',{method:'POST',body:JSON.stringify({endpoint,token})});if(token)sessionStorage.setItem(workTokenSessionKey,token);showSavedTokenState(result.state);return result;};
-  const pull=async()=>{try{status('Mengambil laporan dari spreadsheet…');const result=await call('/api/work/sync',{method:'POST',body:'{}'});Object.assign(data,result.data);persist();render();status(`${result.rows} laporan dibaca dan tersimpan di database.`);toast('Laporan pekerjaan berhasil dimuat dari spreadsheet.');}catch(serverError){try{await pullViaBrowser();}catch(browserError){status(`Gagal: ${browserError.message}`);toast('Sinkronisasi laporan pekerjaan gagal.');}}};
+  const pull=async()=>{
+    const button=$('#workSheetPull');if(button.disabled)return;button.disabled=true;
+    try{
+      status('Mengambil laporan dari spreadsheet...');
+      const result=await window.opsRunServerSync('/api/work/sync');
+      status(`${result.rows} laporan dibaca dan tersimpan di database.`);toast('Laporan pekerjaan berhasil dimuat dari spreadsheet.');
+    }catch(error){status(`Gagal: ${error.message}`);toast('Sinkronisasi laporan pekerjaan gagal. Data sebelumnya dipertahankan.');}
+    finally{button.disabled=false;}
+  };
   const push=async(silent=false)=>{try{const result=await call('/api/work/push',{method:'POST',body:'{}'});status(`${result.written} laporan dikirim ke spreadsheet.`);if(!silent)toast('Laporan pekerjaan berhasil dikirim ke spreadsheet.');}catch(error){status(`Gagal: ${error.message}`);if(!silent)toast('Pengiriman laporan pekerjaan gagal.');}};
   $('#workSheetSave')?.addEventListener('click',()=>saveConfig().catch(error=>status(`Gagal: ${error.message}`)));
   $('#workSheetPull')?.addEventListener('click',pull);$('#workSheetPush')?.addEventListener('click',push);$('#workPrintFiltered')?.addEventListener('click',printWork);
@@ -2706,65 +2747,6 @@ function installLocalAdminAutoLogin(){
 }
 queueMicrotask(installLocalAdminAutoLogin);
 
-// Jalur cadangan penarikan: bila layanan Node tidak dapat keluar ke Google,
-// browser memuat Web App lewat redirect JSONP lokal. Token tetap berada di
-// database lokal dan tidak ditulis ke halaman/browser.
-function installBrowserSheetPullFallback(){
-  const jsonpFromLocal=(path,params={})=>new Promise((resolve,reject)=>{
-    const callback=`opsLocalSheet_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const url=new URL(path,location.origin),script=document.createElement('script');
-    Object.entries({...params,callback}).forEach(([key,value])=>url.searchParams.set(key,value));
-    const finish=value=>{clearTimeout(timer);delete window[callback];script.remove();value instanceof Error?reject(value):resolve(value);};
-    const timer=setTimeout(()=>finish(new Error('Web App tidak merespons dalam 30 detik.')),30000);
-    window[callback]=value=>finish(value);
-    script.onerror=()=>finish(new Error('Web App tidak dapat dimuat oleh browser. Periksa deployment /exec dan akses "Siapa saja".'));
-    script.src=url.toString();document.head.append(script);
-  });
-  const saveDatabase=async()=>{
-    await window.opsSaveState();
-    const response={ok:true,json:async()=>({ok:true})};
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok||!result.ok)throw new Error(result.error||'Data hasil sinkron tidak dapat disimpan ke database lokal.');
-  };
-  const displayWorkDate=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!match)return String(value||'').trim();const months=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];return `${Number(match[1])} ${months[Number(match[2])-1]} ${match[3]}`;};
-  const workButton=$('#workSheetPull');
-  workButton?.addEventListener('click',async event=>{
-    event.preventDefault();event.stopImmediatePropagation();
-    const status=$('#workSheetStatus');
-    try{
-      workButton.disabled=true;if(status)status.textContent='Menarik laporan pekerjaan melalui browser…';
-      const result=await jsonpFromLocal('/api/work/jsonp');
-      if(!result?.ok||!Array.isArray(result.rows))throw new Error(result?.message||'Respons spreadsheet laporan pekerjaan tidak valid.');
-      const imported=result.rows.map(row=>[displayWorkDate(row.date),String(row.category||'Lain-lain').trim()||'Lain-lain',String(row.title||'').trim(),String(row.detail||'—').trim()||'—',String(row.solution||'—').trim()||'—']).filter(row=>row[0]&&row[2]);
-      const merged=new Map((data.work||[]).map(row=>[row.slice(0,3).join('|'),row]));imported.forEach(row=>merged.set(row.slice(0,3).join('|'),row));data.work=[...merged.values()];
-      await saveDatabase();persist();render();if(status)status.textContent=`${imported.length} laporan pekerjaan berhasil ditarik dan disimpan.`;toast('Laporan pekerjaan berhasil ditarik dari spreadsheet.');
-    }catch(error){if(status)status.textContent=`Gagal sinkron: ${error.message}`;toast('Sinkronisasi laporan pekerjaan gagal.');}
-    finally{workButton.disabled=false;}
-  },true);
-  const normalDate=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return match?`${match[1].padStart(2,'0')}/${match[2].padStart(2,'0')}/${match[3]}`:String(value||'').trim();};
-  const unit=(value,suffix)=>{const text=String(value||'').trim();return text&&!text.includes(suffix)?text+suffix:text;};
-  const normalTime=value=>{const match=String(value||'').match(/(\d{1,2}):(\d{2})(?::\d{2})?/);return match?`${match[1].padStart(2,'0')}:${match[2]}`:String(value||'').trim();};
-  const temperatureButton=$('#googleSheetsDualSync');
-  temperatureButton?.addEventListener('click',async event=>{
-    event.preventDefault();event.stopImmediatePropagation();
-    const status=$('#googleSheetsDualStatus');
-    try{
-      temperatureButton.disabled=true;if(status)status.textContent='Menarik data R.610 Kaca dan Lantai 5 melalui browser…';
-      const outcomes=await Promise.allSettled(['r610','lantai5'].map(source=>jsonpFromLocal('/api/temperature/jsonp',{source})));
-      const rows=[];const failed=[];
-      outcomes.forEach((outcome,index)=>{const room=index===0?'R.610 Kaca':'Lantai 5';if(outcome.status==='fulfilled'&&outcome.value?.ok)rows.push(...(outcome.value.rows||[]).map(row=>({...row,room:row.room||room})));else failed.push(`${room}: ${outcome.reason?.message||outcome.value?.message||'respons tidak valid'}`);});
-      if(!rows.length)throw new Error(failed.join(' • ')||'Tidak ada data suhu yang diterima.');
-      const existing=new Map((data.server||[]).map(row=>[`${normalDate(row[0])}|${row[1]}`,row]));
-      const incoming=rows.map(row=>{const key=`${normalDate(row.date)}|${row.room}`,prior=existing.get(key);return[normalDate(row.date),String(row.room),normalTime(row.time),unit(row.temperature,'°C'),unit(row.humidity,'%'),String(row.status||'Normal'),String(row.paraf||prior?.[6]||'')];}).filter(row=>row[0]&&row[1]);
-      const keys=new Set(incoming.map(row=>`${row[0]}|${row[1]}`));data.server=(data.server||[]).filter(row=>!keys.has(`${normalDate(row[0])}|${row[1]}`));data.server.push(...incoming);
-      await saveDatabase();persist();render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
-      if(status)status.textContent=`${incoming.length} data suhu berhasil ditarik dan disimpan.${failed.length?` Sebagian sumber gagal: ${failed.join(' | ')}`:''}`;toast(failed.length?'Sebagian data suhu berhasil ditarik.':'Data suhu berhasil ditarik dari dua spreadsheet.');
-    }catch(error){if(status)status.textContent=`Gagal sinkron: ${error.message}`;toast('Sinkronisasi suhu server gagal.');}
-    finally{temperatureButton.disabled=false;}
-  },true);
-}
-queueMicrotask(installBrowserSheetPullFallback);
-
 /* Receipt attachments are uploaded separately from application state so a
    photo never inflates the MySQL JSON state or blocks normal save/sync. OCR is
    loaded only after the user asks to read a receipt. */
@@ -2874,9 +2856,9 @@ function installDailyAttendanceImporter(){
     const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true,raw:false});const output=[];
     book.SheetNames.forEach(sheetName=>{
       const rows=XLSX.utils.sheet_to_json(book.Sheets[sheetName],{header:1,defval:'',raw:true});
-      const headerIndex=rows.findIndex(row=>row.some(cell=>['recorddate','tanggal','date'].includes(compact(cell)))&&row.some(cell=>['firstname','nama','name'].includes(compact(cell))));
+      const headerIndex=rows.findIndex(row=>row.some(cell=>['recorddate','tanggal','date'].includes(compact(cell)))&&row.some(cell=>['firstname','nama','name','employeename','namakaryawan','namapegawai'].includes(compact(cell))));
       if(headerIndex<0)return;
-      const header=rows[headerIndex].map(compact),indexOf=(...keys)=>header.findIndex(cell=>keys.includes(cell));const nameIndex=indexOf('firstname','nama','name','employeename'),lastNameIndex=indexOf('lastname','namabelakang'),dateIndex=indexOf('recorddate','tanggal','date'),inIndex=indexOf('earliesttime','jammulai','jammasuk','masuk','timein'),outIndex=indexOf('latesttime','jampulang','pulang','timeout');
+      const header=rows[headerIndex].map(compact),indexOf=(...keys)=>header.findIndex(cell=>keys.includes(cell));const nameIndex=indexOf('firstname','nama','name','employeename','namakaryawan','namapegawai'),lastNameIndex=indexOf('lastname','namabelakang'),dateIndex=indexOf('recorddate','tanggal','date'),inIndex=indexOf('earliesttime','jammulai','jammasuk','masuk','timein','checkin','intime'),outIndex=indexOf('latesttime','jampulang','pulang','timeout','checkout','outtime');
       if(nameIndex<0||dateIndex<0)return;
       rows.slice(headerIndex+1).forEach(row=>{const name=[row[nameIndex],lastNameIndex<0?'':row[lastNameIndex]].map(value=>String(value??'').trim()).filter(Boolean).join(' '),date=isoDate(row[dateIndex]);if(!name||!date)return;const rawIn=String(row[inIndex]??'').trim(),rawOut=String(row[outIndex]??'').trim(),leave=/\b(izin|cuti|sakit|dinas)\b/i.test(`${rawIn} ${rawOut}`),reason=leave?(rawIn||rawOut).replace(/\s+/g,' ').trim():'';const inTime=time(row[inIndex]),outTime=time(row[outIndex]),status=leave?'Izin':inTime||outTime?(inTime.slice(0,5)>'08:15'?'Terlambat':'Hadir'):'Tidak hadir';output.push({record:[name,displayDate(date),leave?reason:inTime,leave?reason:outTime,status],date,leave,reason});});
     });
@@ -3048,68 +3030,12 @@ function buildMonthlyDocument(){}
  * hanya ada satu transaksi untuk sebuah klik; handler lama tidak lagi dapat
  * menjalankan sinkronisasi kedua atau saling menimpa status tombol.
  */
-window.addEventListener('click',async event=>{
+window.addEventListener('click',event=>{
   const button=event.target.closest?.('#googleSheetsDualSync');
   if(!button)return;
   event.preventDefault();event.stopImmediatePropagation();
-  const status=$('#googleSheetsDualStatus');
-  const setStatus=message=>{if(status)status.textContent=message;};
-  const normalDate=value=>{const match=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return match?`${match[1].padStart(2,'0')}/${match[2].padStart(2,'0')}/${match[3]}`:String(value||'').trim();};
-  const normalTime=value=>{const match=String(value||'').match(/(\d{1,2}):(\d{2})(?::\d{2})?/);return match?`${match[1].padStart(2,'0')}:${match[2]}`:String(value||'').trim();};
-  const unit=(value,suffix)=>{const text=String(value||'').trim();return text&&!text.includes(suffix)?text+suffix:text;};
-  const jsonp=(source)=>new Promise((resolve,reject)=>{
-    const callback=`opsTemperature_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const script=document.createElement('script');
-    const finish=value=>{clearTimeout(timer);delete window[callback];script.remove();value instanceof Error?reject(value):resolve(value);};
-    const timer=setTimeout(()=>finish(new Error(`${source} tidak merespons dalam 30 detik.`)),30000);
-    window[callback]=value=>finish(value);
-    script.onerror=()=>finish(new Error(`${source} tidak dapat dimuat. Periksa URL /exec dan akses Web App.`));
-    script.src=`/api/temperature/jsonp?source=${encodeURIComponent(source)}&callback=${encodeURIComponent(callback)}`;
-    document.head.append(script);
-  });
-  const saveFallback=async()=>{
-    await window.opsSaveState();
-    const response={ok:true,json:async()=>({ok:true})};
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok||!result.ok)throw new Error(result.error||'Data hasil sinkron tidak dapat disimpan ke database lokal.');
-  };
-  try{
-    button.disabled=true;
-    setStatus('Menarik data R.610 Kaca dan Lantai 5 melalui server…');
-    try{
-      const result=await request('/api/temperature/sync',{method:'POST',body:'{}'});
-      const state=await request('/api/state');
-      hydrating=true;Object.assign(data,state.data||{});baseline=snapshot();lastSaved="";normalizeStoredCalendarLabels();hydrating=false;render();
-      window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
-      setStatus(`${result.rows||0} data suhu ditarik dan tersimpan aman di database.${result.partial?' Sebagian sumber perlu diperiksa.':''}`);
-      toast(result.partial?'Sinkronisasi sebagian selesai.':'Data suhu berhasil ditarik dari spreadsheet.');
-      return;
-    }catch(serverError){
-      setStatus('Jalur server belum tersedia; mencoba koneksi browser aman…');
-    }
-    const outcomes=await Promise.allSettled([jsonp('r610'),jsonp('lantai5')]);
-    const rows=[],failed=[];
-    outcomes.forEach((result,index)=>{
-      const room=index===0?'R.610 Kaca':'Lantai 5';
-      if(result.status==='fulfilled'&&result.value?.ok)rows.push(...(result.value.rows||[]).map(row=>({...row,room:row.room||room})));
-      else failed.push(`${room}: ${result.reason?.message||result.value?.message||'respons tidak valid'}`);
-    });
-    if(!rows.length)throw new Error(failed.join(' | ')||'Tidak ada data suhu yang diterima.');
-    const existing=new Map((data.server||[]).map(row=>[`${normalDate(row[0])}|${row[1]}`,row]));
-    const incoming=rows.map(row=>{
-      const key=`${normalDate(row.date)}|${row.room}`,prior=existing.get(key);
-      return [normalDate(row.date),String(row.room),normalTime(row.time),unit(row.temperature,'°C'),unit(row.humidity,'%'),String(row.status||'Normal'),String(row.paraf||prior?.[6]||'')];
-    }).filter(row=>row[0]&&row[1]);
-    if(!incoming.length)throw new Error('Format data suhu dari spreadsheet tidak lengkap. Data lama tidak diubah.');
-    incoming.forEach(row=>existing.set(`${row[0]}|${row[1]}`,row));
-    data.server=[...existing.values()];
-    await saveFallback();persist();render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
-    setStatus(`${incoming.length} data suhu ditarik dan tersimpan.${failed.length?` Sebagian sumber gagal: ${failed.join(' | ')}`:''}`);
-    toast(failed.length?'Sebagian data suhu berhasil ditarik.':'Data suhu berhasil ditarik dari spreadsheet.');
-  }catch(error){
-    setStatus(`Gagal sinkron: ${error.message||'periksa URL /exec, token, dan koneksi.'}`);
-    toast('Sinkronisasi suhu belum berhasil. Data lama tetap aman.');
-  }finally{button.disabled=false;}
+  if(button.disabled)return;
+  window.opsSyncTemperature();
 },true);
 
 /* Detailed receipt extraction for reimbursement.  This is deliberately
