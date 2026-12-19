@@ -73,9 +73,32 @@
         error.status = 409;
         throw error;
       }
+      if (key === 'ops-reimbursement-letter' && current[key] !== value) {
+        const saved = parseDocuments(current[key]);
+        const incoming = parseDocuments(value);
+        for (const [id, document] of Object.entries(saved)) {
+          if (!hasItemBreakdown(document) || !Object.hasOwn(incoming, id) || hasItemBreakdown(incoming[id])) continue;
+          const error = new Error('Rincian reimbursement sudah tersimpan. Muat ulang pengajuan sebelum menyimpan salinan lama.');
+          error.status = 409;
+          throw error;
+        }
+      }
       merged[key] = value;
     }
     return merged;
+  }
+  function parseDocuments(value) {
+    try {
+      const documents = JSON.parse(value);
+      if (documents && typeof documents === 'object' && !Array.isArray(documents)) return documents;
+    } catch {}
+    return {};
+  }
+  function hasItemBreakdown(document) {
+    return Array.isArray(document?.items) && document.items.length > 0 && document.items.every(item => {
+      const name = String(item?.name ?? '').trim();
+      return name && !/^\d+\s+item reimbursement$/i.test(name);
+    });
   }
   const api = { mergeRows, mergeState, mergePreferences, mergeAttendance, dateKey };
   if (typeof module === 'object' && module.exports) module.exports = api;

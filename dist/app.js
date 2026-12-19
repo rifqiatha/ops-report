@@ -1023,7 +1023,7 @@ function openReimbursementLetter(index,isNew=false){
   const completeItems=items=>Array.isArray(items)&&items.length>0&&items.every(item=>item?.name?.trim()&&!isSummary(item));
   let missingBreakdown=false;
   if(expectedCount>1&&(!completeItems(doc.items)||doc.items.length!==expectedCount||doc.items.reduce((sum,item)=>sum+amountOf(item.amount),0)!==accountTotal)){
-    const archived=['ops-reimbursement-items','ops-reimbursement-final','ops-reimbursement-letter-v2']
+    const archived=['ops-reimbursement-breakdown-backup','ops-reimbursement-items','ops-reimbursement-final','ops-reimbursement-letter-v2']
       .map(key=>read(key)[code]?.items)
       .filter(Array.isArray)
       .map(items=>items.map(item=>({
@@ -1079,6 +1079,10 @@ function openReimbursementLetter(index,isNew=false){
     if(isNew)data.reimburse.unshift(record);else data.reimburse[currentIndex]=record;
     const documents=read(storage);documents[code]=value;
     localStorage.setItem(storage,JSON.stringify(documents));
+    const backupKey='ops-reimbursement-breakdown-backup';
+    const backups=read(backupKey);
+    backups[code]={items:value.items};
+    localStorage.setItem(backupKey,JSON.stringify(backups));
     persist();
     render();
     window.opsSaveState().then(()=>toast('Pengajuan reimbursement tersimpan.')).catch(()=>{});
@@ -1152,7 +1156,28 @@ function installFinalDocumentEditors(){
     $('#fqPrintRequest').onclick=()=>{const result=save();if(!result)return;result.value.opening=saveRequestOpening();result.value.title=saveRequestTitle();result.value.phone=saveRequestPhone();printRequestPaperCustom(result.value,result.total,saveRequestColors());close()};
     $('#fqPrintInvoice').onclick=()=>print(true);
   };
-  window.addEventListener('click',event=>{const rb=event.target.closest('#reimburse .add,[data-reimbursement-document],[data-edit^="reimburse:"]');if(rb){event.preventDefault();event.stopImmediatePropagation();const edit=rb.dataset.edit;openReimbursementLetter(edit?Number(edit.split(':')[1]):Number(rb.dataset.reimbursementDocument||0),rb.matches('#reimburse .add'));return}const rq=event.target.closest('#request .add,[data-request-document],[data-request-print],[data-request-invoice],[data-edit^="request:"]');if(!rq)return;event.preventDefault();event.stopImmediatePropagation();const edit=rq.dataset.edit;const index=edit?Number(edit.split(':')[1]):Number(rq.dataset.requestDocument??rq.dataset.requestPrint??rq.dataset.requestInvoice??0);openRequest(index,rq.matches('#request .add'));},true);
+  window.addEventListener('click',event=>{
+    const rb=event.target.closest('#reimburse .add,[data-reimbursement-document],[data-edit^="reimburse:"]');
+    if(rb){
+      event.preventDefault();event.stopImmediatePropagation();
+      const isNew=rb.matches('#reimburse .add');
+      const code=data.reimburse[Number(rb.dataset.edit?.split(':')[1]??rb.dataset.reimbursementDocument??0)]?.[0];
+      if(rb.disabled)return;
+      rb.disabled=true;
+      window.opsConnectDatabase().then(()=>{
+        const index=data.reimburse.findIndex(row=>row[0]===code);
+        if(!isNew&&index<0)return toast('Pengajuan tidak ada di data server. Pilih kembali dari daftar.');
+        openReimbursementLetter(index,isNew);
+      }).catch(()=>toast('Rincian pengajuan belum dapat dimuat. Coba buka kembali setelah tersambung.'))
+        .finally(()=>{rb.disabled=false;});
+      return;
+    }
+    const rq=event.target.closest('#request .add,[data-request-document],[data-request-print],[data-request-invoice],[data-edit^="request:"]');
+    if(!rq)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    const index=Number(rq.dataset.edit?.split(':')[1]??rq.dataset.requestDocument??rq.dataset.requestPrint??rq.dataset.requestInvoice??0);
+    openRequest(index,rq.matches('#request .add'));
+  },true);
 }
 queueMicrotask(installFinalDocumentEditors);
 
@@ -2462,6 +2487,7 @@ function installServerDatabaseBridge(){
     connecting.catch(()=>{});
     return connecting;
   }
+  window.opsConnectDatabase=connectDatabase;
   connectDatabase();
 }
 queueMicrotask(installServerDatabaseBridge);

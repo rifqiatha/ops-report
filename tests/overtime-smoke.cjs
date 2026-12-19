@@ -34,6 +34,13 @@ async function run() {
       [storageKey]: JSON.stringify(serverNotes),
       'ops-qa-large-state': 'x'.repeat(100000),
       'ops-employee-directory': JSON.stringify({ 'QA Profil Tanpa Absensi': {} }),
+      'ops-reimbursement-letter': JSON.stringify({
+        'RB-QA-001': {items:[{name:'2 item reimbursement',amount:'100000'}]},
+        'RB-QA-003': {items:[{name:'Item lengkap',amount:'50000'}]}
+      }),
+      'ops-reimbursement-breakdown-backup': JSON.stringify({
+        'RB-QA-001': {items:[{name:'Dokumen',amount:'40000'},{name:'Transport',amount:'60000'}]}
+      }),
       'ops-reimbursement-items': JSON.stringify({
         'RB-QA-001': { items: [{description:'Dokumen',amount:'40000'},{description:'Transport',amount:'60000'}] },
         'RB-QA-002': { items: [{description:'Nominal lama',amount:'108000'}] }
@@ -143,6 +150,14 @@ async function run() {
     await page.locator('#reimburseRows tr').filter({hasText:'RB-QA-001'}).getByRole('button',{name:'Edit'}).click();
     assert.deepEqual(await page.locator('#rbItems [data-rb-name]').evaluateAll(fields=>fields.map(field=>field.value)), ['Dokumen','Transport']);
     const beforePrint=await state();
+    const staleDocuments=JSON.parse(beforePrint.preferences['ops-reimbursement-letter']);
+    staleDocuments['RB-QA-003']={items:[{name:'2 item reimbursement',amount:'50000'}]};
+    const staleSave=await fetch(url+'/api/state',{
+      method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({data:{},baseData:{},preferences:{'ops-reimbursement-letter':JSON.stringify(staleDocuments)}})
+    });
+    assert.equal(staleSave.status,409);
+    assert.equal((await state()).preferences['ops-reimbursement-letter'],beforePrint.preferences['ops-reimbursement-letter']);
     await page.locator('#rbItems [data-rb-amount]').first().fill('50000');
     const [letter]=await Promise.all([page.waitForEvent('popup'),page.locator('#rbPrint').click()]);
     assert.match(await letter.locator('body').innerText(),/Rp110\.000/);
