@@ -46,6 +46,47 @@
   .page .panel { border-color:#e1e8f2; border-radius:14px; }
   #toast { bottom:80px!important; right:20px; max-width:min(420px,calc(100vw - 40px)); }
   .database-save-indicator { max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #localUserManager .user-access-controls { grid-column:span 2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; min-width:0; }
+  .user-menu-access { display:grid; gap:6px; min-width:0; }
+  #managedPermissionsLabel { font-size:12px; font-weight:700; color:#52627d; }
+  #managedPermissions { position:relative; }
+  #managedPermissions summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:42px; list-style:none; padding:10px 12px; border:1px solid #cad8ec; border-radius:9px; background:#fff; cursor:pointer; font-size:13px; }
+  #managedPermissions summary::-webkit-details-marker { display:none; }
+  #managedPermissions summary::after { content:"▾"; color:#52627d; }
+  #managedPermissions[open] summary::after { content:"▴"; }
+  #managedPermissions .user-menu-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); margin-top:5px; padding:8px; background:#fff; border:1px solid #d5e0ef; border-radius:10px; }
+  #managedPermissions .user-menu-options label { display:flex; align-items:center; gap:8px; min-height:33px; padding:4px 3px; }
+  #managedPermissions .user-menu-options input { flex:none; width:16px!important; min-height:0!important; height:16px!important; margin:0; }
+  #finalReimbursementModal .reimbursement-items-header { flex-wrap:wrap; }
+  #rbItemPicker { margin:0 0 12px; padding:12px; border:1px solid #dbe5f4; border-radius:10px; background:#f7faff; }
+  #rbItemPicker [hidden],#rbItemPicker[hidden] { display:none!important; }
+  .rb-item-options,.rb-overtime-footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .rb-overtime-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:10px; margin:10px 0; }
+  .rb-overtime-fields label { display:grid; min-width:0; gap:5px; font-size:13px; font-weight:700; }
+  .rb-overtime-fields select { width:100%; min-width:0; min-height:42px; padding:8px; border:1px solid #cad8ec; border-radius:8px; background:#fff; }
+  .rb-overtime-footer { justify-content:space-between; font-size:13px; }
+  #finalReimbursementModal .reimbursement-items table { width:100%!important; min-width:0!important; table-layout:fixed; }
+  #finalReimbursementModal .reimbursement-items th:nth-child(1) { width:34px; }
+  #finalReimbursementModal .reimbursement-items th:nth-child(3) { width:18%; }
+  #finalReimbursementModal .reimbursement-items th:nth-child(4) { width:21%; }
+  #finalReimbursementModal .reimbursement-items th:nth-child(5) { width:66px; }
+  #rbItems :is(input,textarea) { width:100%!important; min-width:0!important; padding:7px!important; }
+  #rbItems textarea { resize:vertical; font:inherit; border:1px solid #cad8ec; border-radius:8px; }
+  #rbItems .remove-item { padding:6px!important; min-width:0!important; }
+  @media(max-width:760px) {
+    #localUserManager .user-access-controls { grid-column:1/-1; }
+    #finalReimbursementModal .reimbursement-items table { min-width:440px!important; }
+    .rb-overtime-fields { grid-template-columns:minmax(0,1fr); }
+  }
+  @media(max-width:420px) {
+    #localUserManager .user-access-controls { grid-template-columns:minmax(0,1fr); }
+  }
+  @media(min-width:761px) and (max-width:900px) {
+    #loginBackgroundManager .login-background-actions { display:flex; flex-wrap:wrap; }
+    #loginBackgroundManager .login-background-actions > span { flex-basis:100%; }
+    #internet .internet-filter { grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr)); }
+    #internet .internet-filter > label { min-width:0; }
+  }
   /* Wrap by available card width, including widths reduced by the sidebar. */
   #attendanceDayControls { display:flex!important; flex-wrap:wrap!important; align-items:flex-end!important; gap:12px!important; padding:16px!important; min-inline-size:0; max-inline-size:100%; }
   #attendanceDayControls > .attendance-marker-heading { flex:1 0 100%; min-width:0; }

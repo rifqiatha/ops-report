@@ -206,6 +206,51 @@ async function run() {
     const retryState=await state();
     assert.equal(retryState.data.attendance.find(row=>row[0]===employee&&row[1]==='16 Nov 2026')[3],'19:09:22');
     assert.equal(JSON.parse(retryState.preferences[storageKey])[browserKey],'Keterangan lembur baru');
+
+    await page.locator('.nav[data-page="reimburse"]').click();
+    await page.locator('#reimburse .add').click();
+    await page.locator('#rbAdd').click();
+    await page.locator('#rbAddManual').click();
+    await page.locator('#rbItems [data-rb-name]').last().fill('Item manual');
+    await page.locator('#rbItems [data-rb-amount]').last().fill('5000');
+    const addFromOvertime=async()=>{
+      await page.locator('#rbAdd').click();
+      await page.locator('#rbAddOvertime').click();
+      await page.locator('#rbOvertimeEmployee').selectOption(employee);
+      await page.locator('#rbOvertimePeriod').selectOption('2026-11-16');
+      assert.match(await page.locator('#rbOvertimeTotal').innerText(),/Rp62\.800/);
+      await page.locator('#rbUseOvertime').click();
+    };
+    await addFromOvertime();
+    await addFromOvertime();
+    assert.equal(await page.locator('#rbItems tr[data-overtime-source]').count(),1);
+    await page.locator('#rbSave').click();
+    await page.evaluate(()=>window.opsSaveState());
+    const withReimbursement=await state();
+    const newRow=withReimbursement.data.reimburse.find(row=>!retryState.data.reimburse.some(old=>old[0]===row[0]));
+    assert.equal(newRow[4],'Rp67.800');
+    const document=JSON.parse(withReimbursement.preferences['ops-reimbursement-letter'])[newRow[0]];
+    assert.equal(document.items[0].name,'Item manual');
+    assert.deepEqual(document.items[1].overtimeSource,{employee,start:'2026-11-16',end:'2026-12-15'});
+    assert.equal(document.items[1].amount,'62800');
+    assert.deepEqual(withReimbursement.data.attendance,retryState.data.attendance);
+    await page.locator('#finalReimbursementModal .close').click();
+
+    await page.locator('.nav[data-page="settings"]').click();
+    await page.locator('#managedUsername').fill('qa-menu');
+    await page.locator('#managedName').fill('QA Menu');
+    await page.locator('#managedPosition').fill('Operator QA');
+    await page.locator('#managedPassword').fill('qa-menu-123');
+    await page.locator('#managedRole').selectOption('Viewer');
+    await page.locator('#managedPermissions summary').click();
+    await page.locator('#managedPermissions input[value="attendance"]').check();
+    await page.locator('#managedPermissions input[value="monthly"]').uncheck();
+    assert.equal(await page.locator('#managedPermissionsCount').innerText(),'2 menu dipilih');
+    await page.locator('#saveLoginUser').click();
+    await page.locator('.nav[data-page="settings"]').click();
+    await page.locator('#loginUserRows tr').filter({hasText:'qa-menu'}).getByRole('button',{name:'Ubah'}).click();
+    await page.waitForFunction(()=>document.querySelector('#managedPermissions input[value="attendance"]').checked);
+    assert.equal(await page.locator('#managedPermissions input[value="monthly"]').isChecked(),false);
     assert.deepEqual(errors, []);
     console.log('PASS: overtime totals with seconds and overnight shifts, recovered notes, save/reload, print and employee profile');
   } finally {

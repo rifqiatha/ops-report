@@ -1009,6 +1009,105 @@ function printInvoicePaperWithClosing(doc,h,total,colors){
 }
 
 /* Active reimbursement letter editor. Kept outside legacy editors so the capture handler below has one source of truth. */
+function installReimbursementItemPicker(modal,appendItem){
+  const panel=modal.querySelector('.reimbursement-items');
+  panel.querySelector('#rbAdd').setAttribute('aria-expanded','false');
+  panel.querySelector('.reimbursement-items-header').insertAdjacentHTML('afterend',`
+    <div id="rbItemPicker" hidden>
+      <div class="rb-item-options">
+        <button type="button" class="outline" id="rbAddManual">Isi manual</button>
+        <button type="button" class="outline" id="rbAddOvertime"${window.opsCanOpenPage?.('overtime')?'':' hidden'}>Dari Lemburan</button>
+      </div>
+      <div id="rbOvertimeOptions" hidden>
+        <div class="rb-overtime-fields">
+          <label>Karyawan<select id="rbOvertimeEmployee"></select></label>
+          <label>Periode lembur<select id="rbOvertimePeriod"></select></label>
+        </div>
+        <div class="rb-overtime-footer">
+          <output id="rbOvertimeTotal" aria-live="polite"></output>
+          <button type="button" class="primary" id="rbUseOvertime">Masukkan total</button>
+        </div>
+      </div>
+    </div>`);
+  const picker=panel.querySelector('#rbItemPicker');
+  const overtime=panel.querySelector('#rbOvertimeOptions');
+  const add=panel.querySelector('#rbAdd');
+  const employee=panel.querySelector('#rbOvertimeEmployee');
+  const period=panel.querySelector('#rbOvertimePeriod');
+  const output=panel.querySelector('#rbOvertimeTotal');
+  const use=panel.querySelector('#rbUseOvertime');
+  const dayText=date=>window.opsDataIntegrity.dateKey(date).split('-').reverse().join('/');
+  const money=amount=>'Rp'+amount.toLocaleString('id-ID');
+  const setOpen=open=>{picker.hidden=!open;add.setAttribute('aria-expanded',String(open));};
+  let periods=new Map();
+  function selectedItem(){
+    const selected=periods.get(period.value);
+    if(!selected||!employee.value)return null;
+    const {start,end}=selected;
+    const records=overtimeRecords(employee.value,selected);
+    const amount=Math.round(records.reduce((sum,record)=>sum+record.amount,0));
+    if(!records.length||amount<=0)return null;
+    return {
+      name:`Lembur ${dayText(start)} s/d ${dayText(end)} · ${employee.value}`,
+      quantity:'1 periode',
+      amount:String(amount),
+      overtimeSource:{employee:employee.value,start:window.opsDataIntegrity.dateKey(start),end:window.opsDataIntegrity.dateKey(end)}
+    };
+  }
+  function refreshTotal(){
+    const item=selectedItem();
+    use.disabled=!item;
+    output.textContent=item?`Total lembur ${money(Number(item.amount))}`:'Tidak ada lembur dengan nominal positif pada periode ini.';
+  }
+  function loadPeriods(){
+    periods=new Map();
+    for(const row of data.attendance){
+      if(row[0]!==employee.value)continue;
+      const date=parseAttendanceDate(row[1]);
+      if(Number.isNaN(date.getTime()))continue;
+      const start=new Date(date.getFullYear(),date.getMonth()-(date.getDate()<16?1:0),16);
+      const end=new Date(start.getFullYear(),start.getMonth()+1,15);
+      periods.set(window.opsDataIntegrity.dateKey(start),{start,end});
+    }
+    period.replaceChildren(...[...periods.keys()].sort().reverse().map(id=>{
+      const {start,end}=periods.get(id);
+      const month=end.toLocaleDateString('id-ID',{month:'long',year:'numeric'});
+      return new Option(`${month} · ${dayText(start)}–${dayText(end)}`,id);
+    }));
+    if(!period.options.length)period.add(new Option('Belum ada periode absensi',''));
+    refreshTotal();
+  }
+  add.onclick=()=>{setOpen(picker.hidden);if(!picker.hidden)panel.querySelector('#rbAddManual').focus();};
+  panel.querySelector('#rbAddManual').onclick=()=>{
+    const row=appendItem({name:'',quantity:'1 pcs',amount:''});
+    setOpen(false);
+    row.querySelector('[data-rb-name]').focus();
+  };
+  panel.querySelector('#rbAddOvertime').onclick=()=>{
+    overtime.hidden=false;
+    const people=[...new Set(data.attendance.map(record=>record[0]).filter(Boolean))];
+    employee.replaceChildren(...people.map(name=>new Option(name,name)));
+    const current=$('#otEmployee')?.value;
+    if(people.includes(current))employee.value=current;
+    loadPeriods();
+    employee.focus();
+  };
+  employee.onchange=loadPeriods;
+  period.onchange=refreshTotal;
+  use.onclick=()=>{
+    const item=selectedItem();
+    if(!item)return refreshTotal();
+    const source=JSON.stringify(item.overtimeSource);
+    if([...panel.querySelectorAll('#rbItems tr')].some(row=>row.dataset.overtimeSource===source)){
+      toast('Periode lembur karyawan ini sudah ditambahkan.');
+      return;
+    }
+    appendItem(item);
+    setOpen(false);
+    add.focus();
+  };
+}
+
 function openReimbursementLetter(index,isNew=false){
   const money=value=>`Rp${(Number(String(value||'').replace(/[^\d]/g,''))||0).toLocaleString('id-ID')}`;
   const dateText=value=>{const d=new Date(`${value||''}T00:00:00`);return Number.isNaN(d)?value:d.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'})};
@@ -1030,7 +1129,8 @@ function openReimbursementLetter(index,isNew=false){
       .map(items=>items.map(item=>({
         name:String(item?.name??item?.description??'').trim(),
         quantity:String(item?.quantity??''),
-        amount:String(item?.amount??'')
+        amount:String(item?.amount??''),
+        ...(item?.overtimeSource?{overtimeSource:item.overtimeSource}:{})
       })))
       .find(items=>items.length===expectedCount&&completeItems(items)&&items.reduce((sum,item)=>sum+amountOf(item.amount),0)===accountTotal);
     if(archived)doc.items=archived;
@@ -1042,7 +1142,7 @@ function openReimbursementLetter(index,isNew=false){
   if(!['Menunggu','Disetujui','Ditolak'].includes(doc.status))doc.status='Menunggu';
   if(!Array.isArray(doc.items)||!doc.items.length)doc.items=[{name:'',quantity:'1 pcs',amount:''}];
   $('#finalReimbursementModal')?.remove();
-  const row=(item,n)=>`<tr><td>${n+1}</td><td><input data-rb-name value="${esc(item.name)}" placeholder="Nama barang / biaya"></td><td><input data-rb-quantity value="${esc(item.quantity)}" placeholder="Contoh: 4 pcs"></td><td><input data-rb-amount value="${esc(item.amount)}" inputmode="numeric" placeholder="Nominal"></td><td><button type="button" class="remove-item">Hapus</button></td></tr>`;
+  const row=(item,n)=>`<tr${item.overtimeSource?` data-overtime-source="${esc(JSON.stringify(item.overtimeSource))}"`:''}><td>${n+1}</td><td><textarea rows="2" data-rb-name aria-label="Nama item" placeholder="Nama barang / biaya">${esc(item.name)}</textarea></td><td><input data-rb-quantity aria-label="Jumlah" value="${esc(item.quantity)}" placeholder="1 pcs"></td><td><input data-rb-amount aria-label="Nominal" value="${esc(item.amount)}" inputmode="numeric" placeholder="Nominal"${item.overtimeSource?' readonly':''}></td><td><button type="button" class="remove-item">Hapus</button></td></tr>`;
   document.body.insertAdjacentHTML('beforeend',`<div id="finalReimbursementModal" class="modal reimburse-doc-modal"><div class="modal-card"><button class="close" type="button">&times;</button><p class="eyebrow">SURAT PERMOHONAN REIMBURSEMENT</p><h3>${isNew?'Buat Pengajuan Reimbursement':esc(code)}</h3><div class="reimburse-doc-grid"><label>Tanggal surat<input type="date" id="rbLetterDate" value="${esc(doc.letterDate)}"></label><label>Kota surat<input id="rbCity" value="${esc(doc.city)}"></label><label>Kepada Yth.<input id="rbRecipient" value="${esc(doc.recipient)}"></label><label>Nama pemohon / penandatangan<input id="rbRequester" value="${esc(doc.requester)}"></label><label>Jabatan / unit kerja<input id="rbPosition" value="${esc(doc.position)}"></label><label>Status pengajuan<select id="rbStatus"><option ${doc.status==='Menunggu'?'selected':''}>Menunggu</option><option ${doc.status==='Disetujui'?'selected':''}>Disetujui</option><option ${doc.status==='Ditolak'?'selected':''}>Ditolak</option></select></label><label>Label tanda tangan<input id="rbSignLabel" value="${esc(doc.signLabel)}"></label><label class="full">Teks penutup<textarea id="rbClosing" rows="2">${esc(doc.closing)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian pengeluaran</b><small>Isi Nama, Jumlah, dan Harga sesuai bukti transaksi.</small></div><button type="button" class="outline" id="rbAdd">+ Tambah item</button></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Nama</th><th>Jumlah</th><th>Harga</th><th></th></tr></thead><tbody id="rbItems">${doc.items.map(row).join('')}</tbody></table></div></section><div class="reimburse-doc-actions"><button type="button" class="outline" id="rbSave">Simpan</button><button type="button" class="primary" id="rbPrint">Cetak surat</button></div></div></div>`);
   const modal=$('#finalReimbursementModal'),close=()=>modal.remove();modal.querySelector('.close').onclick=close;modal.onclick=e=>{if(e.target===modal)close()};
   if(missingBreakdown){
@@ -1055,7 +1155,7 @@ function openReimbursementLetter(index,isNew=false){
   modal.querySelector('.reimburse-doc-grid').insertAdjacentHTML('beforeend',`<div class="full reimbursement-color-controls"><b>Warna tabel cetak</b><span><label>Kepala tabel<input type="color" id="rbHeaderColor" value="${esc(tableColors.header)}"></label><label>Isi tabel<input type="color" id="rbBodyColor" value="${esc(tableColors.body)}"></label><label>Total<input type="color" id="rbTotalColor" value="${esc(tableColors.total)}"></label></span></div>`);
   const colorControls=modal.querySelector('.reimbursement-color-controls');colorControls.style.cssText='display:grid;gap:8px;padding:12px;border:1px solid #d7e1ec;border-radius:10px;background:#f8fbff';colorControls.querySelector('span').style.cssText='display:flex;gap:16px;flex-wrap:wrap';colorControls.querySelectorAll('label').forEach(label=>label.style.cssText='display:flex;align-items:center;gap:7px;font-weight:600');
   const saveTableColors=()=>{const colors={header:$('#rbHeaderColor').value,body:$('#rbBodyColor').value,total:$('#rbTotalColor').value};const savedColors=read(colorStorage);savedColors[code]=colors;localStorage.setItem(colorStorage,JSON.stringify(savedColors));return colors};
-  const collect=()=>({letterDate:$('#rbLetterDate').value,city:$('#rbCity').value.trim(),recipient:$('#rbRecipient').value.trim(),requester:$('#rbRequester').value.trim(),position:$('#rbPosition').value.trim(),status:$('#rbStatus').value,signLabel:$('#rbSignLabel').value.trim(),closing:$('#rbClosing').value.trim(),items:[...$('#rbItems').rows].map(r=>({name:r.querySelector('[data-rb-name]').value.trim(),quantity:r.querySelector('[data-rb-quantity]').value.trim(),amount:r.querySelector('[data-rb-amount]').value.trim()})).filter(i=>i.name)});
+  const collect=()=>({letterDate:$('#rbLetterDate').value,city:$('#rbCity').value.trim(),recipient:$('#rbRecipient').value.trim(),requester:$('#rbRequester').value.trim(),position:$('#rbPosition').value.trim(),status:$('#rbStatus').value,signLabel:$('#rbSignLabel').value.trim(),closing:$('#rbClosing').value.trim(),items:[...$('#rbItems').rows].map(r=>({name:r.querySelector('[data-rb-name]').value.trim(),quantity:r.querySelector('[data-rb-quantity]').value.trim(),amount:r.querySelector('[data-rb-amount]').value.trim(),...(r.dataset.overtimeSource?{overtimeSource:JSON.parse(r.dataset.overtimeSource)}:{})})).filter(i=>i.name)});
   const validatedLetter=()=>{
     const value=collect();
     if(!completeItems(value.items)){toast('Isi rincian pengeluaran sesuai bukti transaksi.');return null;}
@@ -1089,7 +1189,13 @@ function openReimbursementLetter(index,isNew=false){
     window.opsSaveState().then(()=>toast('Pengajuan reimbursement tersimpan.')).catch(()=>{});
     return{value,total};
   };
-  $('#rbAdd').onclick=()=>$('#rbItems').insertAdjacentHTML('beforeend',row({name:'',quantity:'1 pcs',amount:''},$('#rbItems').rows.length));
+  installReimbursementItemPicker(modal,item=>{
+    const body=modal.querySelector('#rbItems');
+    const blank=body.rows.length===1&&!body.rows[0].querySelector('[data-rb-name]').value.trim()&&!body.rows[0].querySelector('[data-rb-amount]').value.trim();
+    if(blank&&item.overtimeSource)body.rows[0].remove();
+    body.insertAdjacentHTML('beforeend',row(item,body.rows.length));
+    return body.lastElementChild;
+  });
   $('#rbItems').onclick=e=>{const button=e.target.closest('.remove-item');if(button){button.closest('tr').remove();[...$('#rbItems').rows].forEach((r,n)=>r.cells[0].textContent=n+1)}};
   $('#rbSave').onclick=save;
   $('#rbPrint').onclick=()=>{const result=save();if(!result)return;const {value,total}=result,items=value.items.map((i,n)=>`<tr><td class="center">${n+1}</td><td>${esc(i.name)}</td><td class="center">${esc(i.quantity||'—')}</td><td>${money(i.amount)}</td></tr>`).join('');openPrintWindow('Surat Permohonan Reimbursement',`<h1 style="text-decoration:underline">Surat Permohonan Reimbursement</h1><p style="text-align:right;margin:0 0 7mm">${esc(value.city||'Jakarta')}, ${esc(dateText(value.letterDate))}</p><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p></div><p style="margin-top:6mm">Melalui surat ini saya :</p><p style="margin:0">Nama <span style="display:inline-block;width:18mm"></span>: ${esc(value.requester)}</p><p style="margin:0">Jabatan <span style="display:inline-block;width:13mm"></span>: ${esc(value.position)}</p><p style="margin-top:6mm">Sehubungan dengan kebutuhan kantor, dibawah ini rincian harganya :</p><table><thead><tr><th>No</th><th>Nama</th><th>Jumlah</th><th>Harga</th></tr></thead><tbody>${items}<tr><td colspan="3" style="text-align:right"><b>TOTAL HARGA</b></td><td><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closing)}</p><div class="signature">${esc(value.signLabel||'Hormat Kami,')}<br><b>${esc(value.position)}</b><div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);close()};
@@ -1244,6 +1350,30 @@ function attendanceWorkedMinutes(from,to){
   return end-start+(end<start?1440:0);
 }
 
+// Feed both Lemburan and reimbursement from the same rules and exclusions.
+function overtimeRecords(employee,{start,end}){
+  const manual=parseOvertimeNotes(localStorage.getItem('ops-attendance-day-markers'));
+  const excluded=parseOvertimeNotes(localStorage.getItem('ops-overtime-exclusions'));
+  const records=[];
+  for(const row of data.attendance){
+    if(row[0]!==employee)continue;
+    const date=parseAttendanceDate(row[1]);
+    if(Number.isNaN(date.getTime())||date<start||date>end)continue;
+    const id=window.opsDataIntegrity.dateKey(date);
+    if(excluded[`${employee}|${id}`])continue;
+    const marker=manual[id]||window.opsIndonesianHolidays?.[id];
+    const redDay=marker?.kind==='holiday';
+    const nationalHoliday=redDay&&marker.source==='official'&&!/^Cuti bersama/i.test(marker.reason||'');
+    const weekend=[0,6].includes(date.getDay());
+    const worked=attendanceWorkedMinutes(row[2],row[3]);
+    const overtime=nationalHoliday||weekend?worked:Math.max(0,worked-480);
+    const amount=nationalHoliday?(worked?150000:0):overtime*100;
+    const type=nationalHoliday?'Libur nasional':redDay?'Tanggal merah manual':weekend?'Sabtu/Minggu':'Hari kerja';
+    records.push({row,date,id,worked,overtime,holiday:nationalHoliday,redDay,weekend,amount,type});
+  }
+  return records.sort((a,b)=>a.date-b.date);
+}
+
 const overtimeNotesKey='ops-overtime-notes';
 function parseOvertimeNotes(raw){
   try{
@@ -1344,7 +1474,7 @@ function installOvertimeReport(){
     }
   };
   const period=()=>{const month=Number($('#otMonth').value),year=Number($('#otYear').value),fallbackStart=new Date(year,month,16),fallbackEnd=new Date(year,month+1,15),start=$('#otStart').value?new Date(`${$('#otStart').value}T00:00:00`):fallbackStart,end=$('#otEnd').value?new Date(`${$('#otEnd').value}T00:00:00`):fallbackEnd;return end<start?{start:fallbackStart,end:fallbackEnd}:{start,end}};
-  const records=()=>{const employee=$('#otEmployee').value,{start,end}=period();let manual={},excluded={};try{manual=JSON.parse(localStorage.getItem('ops-attendance-day-markers')||'{}')}catch{}try{excluded=JSON.parse(localStorage.getItem('ops-overtime-exclusions')||'{}')}catch{}return data.attendance.map(row=>{const date=parseDate(row[1]),id=Number.isNaN(date)?'':`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`,marker=manual[id]||window.opsIndonesianHolidays?.[id],redDay=marker?.kind==='holiday',nationalHoliday=redDay&&marker?.source==='official'&&!/^Cuti bersama/i.test(marker?.reason||''),weekend=[0,6].includes(date.getDay()),worked=attendanceWorkedMinutes(row[2],row[3]),overtime=nationalHoliday||weekend?worked:Math.max(0,worked-480),amount=nationalHoliday?(worked?150000:0):overtime/60*rate,type=nationalHoliday?'Libur nasional':redDay?'Tanggal merah manual':weekend?'Sabtu/Minggu':'Hari kerja';return{row,date,id,worked,overtime,holiday:nationalHoliday,redDay,weekend,amount,type}}).filter(item=>item.row[0]===employee&&!Number.isNaN(item.date)&&item.date>=start&&item.date<=end&&!excluded[`${employee}|${item.id}`]).sort((a,b)=>a.date-b.date)};
+  const records=()=>overtimeRecords($('#otEmployee').value,period());
   const renderOvertime=()=>{syncChoices();const selectedPeriod=period(),list=records(),employee=$('#otEmployee').value,notes=readOvertimeNotes(),work=list.reduce((sum,item)=>sum+item.worked,0),overtime=list.reduce((sum,item)=>sum+item.overtime,0),amount=list.reduce((sum,item)=>sum+item.amount,0),weekday=list.filter(item=>!item.weekend&&!item.holiday).reduce((sum,item)=>sum+item.overtime,0),weekend=list.filter(item=>item.weekend&&!item.holiday).reduce((sum,item)=>sum+item.overtime,0),national=list.filter(item=>item.holiday).reduce((sum,item)=>sum+item.overtime,0);$('#otWorkHours').textContent=time(work);$('#otHours').textContent=time(overtime);$('#otAmount').textContent=money(amount);$('#otCalculationNote').textContent=`Periode aktif: ${selectedPeriod.start.toLocaleDateString('id-ID')} s/d ${selectedPeriod.end.toLocaleDateString('id-ID')}. Rincian total lembur: hari kerja ${time(weekday)} · Sabtu/Minggu ${time(weekend)} · libur nasional ${time(national)}. Hari peringatan yang bukan libur nasional dihitung sebagai hari kerja biasa.`;$('#otRows').innerHTML=list.length?list.map((item,index)=>{const key=`${employee}|${dateValue(item.date)}`;return `<tr title="${esc(item.type)}"><td>${index+1}</td><td>${index+1}</td><td>${item.date.toLocaleDateString('id-ID')}</td><td>${names[item.date.getDay()]}</td><td>${esc(item.row[2]||'—')}</td><td>${esc(item.row[3]||'—')}</td><td>${time(item.worked)}</td><td>${time(item.overtime)}</td><td><div class="ot-note-wrap"><input class="ot-note" data-note-key="${esc(key)}" value="${esc(notes[key]||'')}" placeholder="Kegiatan lembur"><button type="button" class="ot-exclude" data-exclude-key="${esc(key)}">Keluarkan</button></div></td><td class="money">${money(item.amount)}</td></tr>`}).join(''):'<tr><td colspan="10">Belum ada data absensi untuk periode ini.</td></tr>';$('#otRows').querySelectorAll('.ot-note').forEach(input=>input.onchange=async()=>{const saved=readOvertimeNotes();saved[input.dataset.noteKey]=input.value.trim();localStorage.setItem(overtimeNotesKey,JSON.stringify(saved));try{await window.opsSaveState();toast('Keterangan lembur tersimpan.');}catch{/* Status kegagalan ditampilkan oleh penyimpanan server. */}});$('#otRows').querySelectorAll('.ot-exclude').forEach(button=>button.onclick=()=>{const excluded=(()=>{try{return JSON.parse(localStorage.getItem('ops-overtime-exclusions')||'{}')}catch{return{}}})();excluded[button.dataset.excludeKey]=true;localStorage.setItem('ops-overtime-exclusions',JSON.stringify(excluded));renderOvertime();toast('Tanggal dikeluarkan dari hitungan lembur.');});};
   const print=()=>{const list=records(),employee=$('#otEmployee').value,period=`${months[Number($('#otMonth').value)]} ${$('#otYear').value}`,work=list.reduce((sum,item)=>sum+item.worked,0),overtime=list.reduce((sum,item)=>sum+item.overtime,0),amount=list.reduce((sum,item)=>sum+item.amount,0),rows=list.map((item,index)=>`<tr><td>${index+1}</td><td>${index+1}</td><td>${item.date.toLocaleDateString('id-ID')}</td><td>${names[item.date.getDay()]}</td><td>${esc(item.row[2]||'—')}</td><td>${esc(item.row[3]||'—')}</td><td>${time(item.worked)}</td><td>${time(item.overtime)}</td><td>${item.holiday?'Rp150.000/hari':money(rate)}</td><td>${money(item.amount)}</td></tr>`).join('')||'<tr><td colspan="10">Tidak ada data absensi.</td></tr>';openPrintWindow(`Daftar Lembur ${employee}`,`<h1>Daftar Lembur Karyawan</h1><p><b>Nama:</b> ${esc(employee)}<br><b>Periode:</b> ${esc(period)}<br><b>Ketentuan:</b> Hari kerja dihitung setelah 8 jam; Sabtu/Minggu seluruh jam kerja dihitung lembur; tanggal merah ${money(150000)} per tanggal hadir.</p><table><thead><tr><th>No.</th><th>Kehadiran</th><th>Tanggal</th><th>Hari</th><th>Dari jam</th><th>S.D. jam</th><th>Jam kerja</th><th>Lembur</th><th>Tarif</th><th>Jumlah</th></tr></thead><tbody>${rows}<tr><td colspan="6" style="text-align:right"><b>TOTAL</b></td><td><b>${time(work)}</b></td><td><b>${time(overtime)}</b></td><td></td><td><b>${money(amount)}</b></td></tr></tbody></table><p style="margin-top:8mm"><b>Catatan:</b> Total sudah termasuk tarif jam kerja Sabtu/Minggu dan tarif tetap tanggal merah.</p>`)};
   ['otEmployee','otStart','otEnd'].forEach(id=>$('#'+id).addEventListener('change',renderOvertime));['otMonth','otYear'].forEach(id=>$('#'+id).addEventListener('change',()=>{const month=Number($('#otMonth').value),year=Number($('#otYear').value);$('#otStart').value=dateValue(new Date(year,month,16));$('#otEnd').value=dateValue(new Date(year,month+1,15));renderOvertime()}));$('#otPrint').onclick=print;
@@ -2076,7 +2206,7 @@ function installLoginExperience(){
     const message=$('#loginMessage');message.textContent='Anda sudah keluar. Pilih akun dan masukkan kata sandi untuk masuk kembali.';message.classList.remove('error');
     window.dispatchEvent(new Event('ops:logout'));window.scrollTo(0,0);password.focus({preventScroll:true});
   };
-  $('#loginUserForm')?.addEventListener('submit',event=>{event.preventDefault();const id=$('#loginUserId').value,username=$('#managedUsername').value.trim().toLowerCase(),name=$('#managedName').value.trim(),position=$('#managedPosition').value.trim(),password=$('#managedPassword').value,role=$('#managedRole').value,currentRecord=users.find(user=>user.id===id);if(!username||!name||!position||password.length<8)return toast('Lengkapi pengguna, jabatan, dan gunakan kata sandi minimal 8 karakter.');if(users.some(user=>user.username===username&&user.id!==id))return toast('Nama pengguna sudah digunakan.');if(role==='Super Admin'&&activeUser()?.role!=='Super Admin')return toast('Hanya Super Admin yang dapat menetapkan peran Super Admin.');const record={id:id||`user-${Date.now()}`,username,name,position,password,role};users=id?users.map(user=>user.id===id?record:user):[...users,record];saveUsers();if(currentRecord&&getSession()?.username===currentRecord.username&&currentRecord.username!==username){const session=JSON.stringify({username});localStorage.setItem('ops-report-session',session);sessionStorage.setItem('opsAuth',session);}refresh();resetForm();toast(id?'Pengguna diperbarui.':'Pengguna ditambahkan.');});
+  $('#loginUserForm')?.addEventListener('submit',event=>{event.preventDefault();const id=$('#loginUserId').value,username=$('#managedUsername').value.trim().toLowerCase(),name=$('#managedName').value.trim(),position=$('#managedPosition').value.trim(),password=$('#managedPassword').value,role=$('#managedRole').value,currentRecord=users.find(user=>user.id===id);if(!username||!name||!position||password.length<8)return toast('Lengkapi pengguna, jabatan, dan gunakan kata sandi minimal 8 karakter.');if(users.some(user=>user.username===username&&user.id!==id))return toast('Nama pengguna sudah digunakan.');if(role==='Super Admin'&&activeUser()?.role!=='Super Admin')return toast('Hanya Super Admin yang dapat menetapkan peran Super Admin.');const access=event.currentTarget.getSelectedMenuAccess?.();if(access&&!access.length)return toast('Pilih minimal satu akses menu.');const record={id:id||`user-${Date.now()}`,username,name,position,password,role,...(access?{access}:{})};users=id?users.map(user=>user.id===id?record:user):[...users,record];saveUsers();if(currentRecord&&getSession()?.username===currentRecord.username&&currentRecord.username!==username){const session=JSON.stringify({username});localStorage.setItem('ops-report-session',session);sessionStorage.setItem('opsAuth',session);}refresh();resetForm();event.currentTarget.dispatchEvent(new Event('ops:user-saved'));toast(id?'Pengguna diperbarui.':'Pengguna ditambahkan.');});
   $('#cancelLoginUser')?.addEventListener('click',resetForm);
   $('#loginUserRows')?.addEventListener('click',event=>{const editButton=event.target.closest('[data-edit-login-user]'),deleteButton=event.target.closest('[data-delete-login-user]');if(editButton){const user=users.find(item=>item.id===editButton.dataset.editLoginUser);if(!user)return;$('#loginUserId').value=user.id;$('#managedUsername').value=user.username;$('#managedName').value=user.name;$('#managedPosition').value=user.position||'';$('#managedPassword').value=user.password;$('#managedRole').value=user.role;$('#saveLoginUser').textContent='Simpan perubahan';$('#cancelLoginUser').classList.remove('hidden');return;}if(deleteButton){const id=deleteButton.dataset.deleteLoginUser;if(users.length===1)return toast('Minimal satu pengguna harus tersedia.');const user=users.find(item=>item.id===id);if(!user||user.role==='Super Admin'||!confirm(`Hapus pengguna ${user.name}?`))return toast(user?.role==='Super Admin'?'Super Admin tidak dapat dihapus dari menu ini.':'');users=users.filter(item=>item.id!==id);saveUsers();if(getSession()?.username===user.username){sessionStorage.removeItem('opsAuth');localStorage.removeItem('ops-report-session');}refresh();toast('Pengguna dihapus.');}});
   window.addEventListener('ops:session-restored',()=>{refresh();setChrome();});
@@ -2146,14 +2276,38 @@ function installLocalAccessControl(){
   normalizeRoleOptions();
   /* Tangkap skrip/cache lama yang masih mencoba menyisipkan option kedua. */
   new MutationObserver(normalizeRoleOptions).observe(role,{childList:true});
-  if(!$('#managedPermissions'))role.closest('label').insertAdjacentHTML('afterend',`<fieldset id="managedPermissions" class="permission-field"><legend>Akses menu</legend><div>${modules.map(([id,label])=>`<label><input type="checkbox" value="${id}" checked> ${label}</label>`).join('')}</div></fieldset>`);
+  const roleLabel=role.closest('label');
+  const accessControls=document.createElement('div');
+  accessControls.className='user-access-controls';
+  roleLabel.before(accessControls);
+  accessControls.append(roleLabel);
+  accessControls.insertAdjacentHTML('beforeend',`<div class="user-menu-access">
+    <span id="managedPermissionsLabel">Akses menu</span>
+    <details id="managedPermissions">
+      <summary aria-labelledby="managedPermissionsLabel managedPermissionsCount"><span id="managedPermissionsCount"></span></summary>
+      <div class="user-menu-options">${modules.map(([id,label])=>`<label><input type="checkbox" value="${id}"> ${label}</label>`).join('')}</div>
+    </details>
+  </div>`);
+  const dropdown=$('#managedPermissions');
   const permissionInputs=()=>$$('#managedPermissions input');
-  const setPermissions=values=>permissionInputs().forEach(input=>input.checked=values.includes(input.value));
   const selectedPermissions=()=>permissionInputs().filter(input=>input.checked).map(input=>input.value);
-  if(!role.dataset.accessControlReady){role.dataset.accessControlReady='true';role.addEventListener('change',()=>setPermissions(presets[role.value]||presets.Operator));}
-  let submitted=null;
-  form.addEventListener('submit',()=>{submitted={username:$('#managedUsername').value.trim().toLowerCase(),access:selectedPermissions()};},true);
-  form.addEventListener('submit',()=>setTimeout(()=>{if(!submitted)return;const list=users(),index=list.findIndex(user=>user.username===submitted.username);if(index>=0){list[index].access=submitted.access;localStorage.setItem(storageKey,JSON.stringify(list));}submitted=null;apply();},0));
+  const updateCount=()=>{$('#managedPermissionsCount').textContent=role.value==='Super Admin'?'Semua menu':`${selectedPermissions().length} menu dipilih`;};
+  const setPermissions=values=>{
+    const all=role.value==='Super Admin';
+    permissionInputs().forEach(input=>{input.checked=all||values.includes(input.value);input.disabled=all;});
+    updateCount();
+  };
+  const setRoleDefaults=()=>setPermissions(presets[role.value]||presets.Operator);
+  setRoleDefaults();
+  role.addEventListener('change',setRoleDefaults);
+  form.addEventListener('reset',()=>queueMicrotask(()=>{dropdown.open=false;setRoleDefaults();}));
+  dropdown.addEventListener('change',updateCount);
+  form.getSelectedMenuAccess=selectedPermissions;
+  form.addEventListener('ops:user-saved',apply);
+  document.addEventListener('click',event=>{if(dropdown.open&&!dropdown.contains(event.target))dropdown.open=false;});
+  dropdown.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&dropdown.open){event.preventDefault();dropdown.open=false;dropdown.querySelector('summary').focus();}
+  });
   $('#loginUserRows')?.addEventListener('click',event=>{const edit=event.target.closest('[data-edit-login-user]');if(!edit)return;setTimeout(()=>{const user=users().find(item=>item.id===edit.dataset.editLoginUser);if(user)setPermissions(allowed(user));},0);});
   $('#loginBtn')?.addEventListener('click',()=>setTimeout(apply,0));
   window.addEventListener('ops:session-restored',apply);
