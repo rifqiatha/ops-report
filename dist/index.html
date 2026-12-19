@@ -8,14 +8,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="OPS Report" />
-  <meta name="ops-report-build" content="2026.12.19-r70" />
+  <meta name="ops-report-build" content="2026.12.19-r71" />
   <link rel="manifest" href="manifest.webmanifest?v=20261209-r53" />
   <link rel="apple-touch-icon" href="icons/ops-report-icon.svg?v=20261209-r53" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6bff'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial' font-size='28' font-weight='700' fill='white'%3EOR%3C/text%3E%3C/svg%3E" />
   <title>OPS Report — Bangun Tjipta</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="styles.css?v=20261202-r15" />
   <link rel="stylesheet" href="image-resize.css" />
   <link rel="stylesheet" href="operational-import.css" />
@@ -53,11 +53,11 @@
     }());
   </script>
   <link rel="stylesheet" href="workspace-polish.css?v=20261219-r64">
-  <link rel="stylesheet" href="auth-workspace.css?v=20261219-r64">
+  <link rel="stylesheet" href="auth-workspace.css?v=20261219-r71">
 </head>
 <body>
   <div id="login" class="login-wrap">
-    <div class="login-scene" aria-hidden="true"><div class="scene-glow glow-one"></div><div class="scene-glow glow-two"></div><div class="scene-sun"></div><div class="scene-horizon"></div><div class="scene-grid"></div><div class="scene-copy"><span>OPS / 2026</span><b>CONTROL<br>ROOM</b><small>Operational intelligence for every shift.</small></div></div><section class="login-card"><div class="login-card-top"><div class="brand-mark">OR</div><span class="login-status"><i></i>Sistem aktif</span></div><p class="login-kicker">BANGUN TJIPTA · INTERNAL ACCESS</p><h1>Masuk ke<br><em>ruang kendali.</em></h1><p class="login-lead">Pilih akun Anda untuk melanjutkan ke laporan operasional, pemeriksaan suhu, dan dokumen harian.</p><input id="email" type="hidden"><label class="login-field">Akun pengguna<select id="loginUser" autocomplete="username"><option value="">Memuat akun...</option></select></label><label class="login-field">Kata sandi<div class="password-control"><input id="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi"><button type="button" id="toggleLoginPassword" aria-label="Tampilkan kata sandi">◉</button></div></label><button id="loginBtn" class="primary wide" disabled>Masuk ke OPS Report <span>↗</span></button><p id="loginMessage" class="login-message">Akun pengguna dapat dikelola pada menu Pengaturan setelah masuk.</p><div class="login-footer"><span>PRIVATE WORKSPACE</span><span>v2.0</span></div></section>
+    <div class="login-scene" aria-hidden="true"></div><section class="login-card"><div class="login-card-top"><div class="brand-mark">OR</div><span class="login-status"><i></i>Sistem aktif</span></div><p class="login-kicker">BANGUN TJIPTA · INTERNAL ACCESS</p><h1>Masuk ke<br><em>ruang kendali.</em></h1><p class="login-lead">Pilih akun Anda untuk melanjutkan ke laporan operasional, pemeriksaan suhu, dan dokumen harian.</p><input id="email" type="hidden"><label class="login-field">Akun pengguna<select id="loginUser" autocomplete="username"><option value="">Memuat akun...</option></select></label><label class="login-field">Kata sandi<div class="password-control"><input id="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi"><button type="button" id="toggleLoginPassword" aria-label="Tampilkan kata sandi">◉</button></div></label><button id="loginBtn" class="primary wide" disabled>Masuk ke OPS Report <span>↗</span></button><p id="loginMessage" class="login-message">Akun pengguna dapat dikelola pada menu Pengaturan setelah masuk.</p><div class="login-footer"><span>PRIVATE WORKSPACE</span><span>v2.0</span></div></section>
   </div>
   <div id="app" class="app hidden">
     <aside class="sidebar">
@@ -92,13 +92,13 @@
   <div id="toast" class="toast hidden"></div>
   <script src="data-integrity.js?v=20261219-r70"></script>
   <script src="temperature-print.js?v=20261219-r64"></script>
-  <script src="app.js?v=20261219-r70"></script>
+  <script src="app.js?v=20261219-r71"></script>
   <script src="expenses-academy.js?v=20261209-r53"></script>
   <script src="responsive.js?v=20261202-r15"></script>
   <script src="ui-cleanup.js?v=20261123-server-actions-v1"></script>
   <script src="internet-report.js?v=20261219-r64"></script>
   <script src="record-actions.js?v=20261124-v3"></script>
-  <script src="workspace-layout.js?v=20261219-r64" onerror="document.documentElement.classList.add('ops-ui-ready')"></script>
+  <script src="workspace-layout.js?v=20261219-r71" onerror="document.documentElement.classList.add('ops-ui-ready')"></script>
   <script src="attachments.js?v=20261219-r64"></script>
   <script src="ai-assistant.js?v=2026.12.19-r64" defer></script>
   <!-- Pembaca Excel dimuat saat pengguna memilih file, bukan saat dashboard dibuka. -->

@@ -63,6 +63,8 @@ let browser;
   assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('ops-session-restored')),false,'early restoration styles removed');
   assert.equal(await page.evaluate(()=>localStorage.getItem('ops-report-session')),null);
   assert(await page.locator('.login-scene').evaluate(node=>node.getBoundingClientRect().width>400),'desktop scene fills its column');
+  assert.equal(await page.locator('.scene-sun').count(),0,'decorative circle removed');
+  assert(await page.locator('.login-card').evaluate(node=>node.getBoundingClientRect().width/innerWidth<.35),'desktop login reserves most of the screen for the background');
   await page.screenshot({path:path.join(os.tmpdir(),'ops-login-r62.png')});
   await page.reload({waitUntil:'domcontentloaded'});await page.locator('#loginBtn:not([disabled])').waitFor();
   assert.equal(await page.locator('#app').isHidden(),true,'reload respects explicit logout');

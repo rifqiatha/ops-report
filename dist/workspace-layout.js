@@ -1,5 +1,24 @@
 /* Preserve existing controls/listeners while giving page actions one layout owner. */
 (() => {
+  // Dynamic workspaces only exist after the navigation scripts have run.
+  const pageKey='ops-report-active-page';
+  const showPage=show;
+  show=page=>{
+    if(!document.getElementById(page)?.classList.contains('page'))return;
+    showPage(page);
+    if(page==='monthly')renderMonthlyWork();
+    if(document.getElementById(page).classList.contains('active-page')&&localStorage.getItem(pageKey)!==page){
+      localStorage.setItem(pageKey,page);
+    }
+    if(page==='settings')window.dispatchEvent(new Event('ops:open-settings'));
+  };
+  const restorePage=()=>{
+    const lastPage=localStorage.getItem(pageKey);
+    if(lastPage&&window.opsCanOpenPage?.(lastPage))show(lastPage);
+  };
+  restorePage();
+  window.addEventListener('ops:login',restorePage);
+
   const normalize = heading => {
     const title = [...heading.children].find(node=>node.matches('div')&&node.querySelector('h3,h2'));
     if(!title)return;
