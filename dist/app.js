@@ -1056,7 +1056,7 @@ function openReimbursementLetter(index,isNew=false){
   const colorControls=modal.querySelector('.reimbursement-color-controls');colorControls.style.cssText='display:grid;gap:8px;padding:12px;border:1px solid #d7e1ec;border-radius:10px;background:#f8fbff';colorControls.querySelector('span').style.cssText='display:flex;gap:16px;flex-wrap:wrap';colorControls.querySelectorAll('label').forEach(label=>label.style.cssText='display:flex;align-items:center;gap:7px;font-weight:600');
   const saveTableColors=()=>{const colors={header:$('#rbHeaderColor').value,body:$('#rbBodyColor').value,total:$('#rbTotalColor').value};const savedColors=read(colorStorage);savedColors[code]=colors;localStorage.setItem(colorStorage,JSON.stringify(savedColors));return colors};
   const collect=()=>({letterDate:$('#rbLetterDate').value,city:$('#rbCity').value.trim(),recipient:$('#rbRecipient').value.trim(),requester:$('#rbRequester').value.trim(),position:$('#rbPosition').value.trim(),status:$('#rbStatus').value,signLabel:$('#rbSignLabel').value.trim(),closing:$('#rbClosing').value.trim(),items:[...$('#rbItems').rows].map(r=>({name:r.querySelector('[data-rb-name]').value.trim(),quantity:r.querySelector('[data-rb-quantity]').value.trim(),amount:r.querySelector('[data-rb-amount]').value.trim()})).filter(i=>i.name)});
-  const save=()=>{
+  const validatedLetter=()=>{
     const value=collect();
     if(!completeItems(value.items)){toast('Isi rincian pengeluaran sesuai bukti transaksi.');return null;}
     const total=value.items.reduce((sum,item)=>sum+amountOf(item.amount),0);
@@ -1064,9 +1064,20 @@ function openReimbursementLetter(index,isNew=false){
       toast(`Isi ${expectedCount} rincian dengan total ${money(accountTotal)} sesuai pengajuan.`);
       return null;
     }
+    return {value,total};
+  };
+  const save=()=>{
+    const result=validatedLetter();
+    if(!result)return null;
+    const {value,total}=result;
+    const currentIndex=data.reimburse.findIndex(record=>record[0]===code);
+    if((isNew&&currentIndex!==-1)||(!isNew&&currentIndex===-1)){
+      toast('Pengajuan sudah berubah. Buka kembali formulir sebelum menyimpan.');
+      return null;
+    }
     const summary=value.items.length===1?value.items[0].name:`${value.items.length} item reimbursement`;
     const record=[code,dateText(value.letterDate),value.requester||'Pemohon',summary,money(total),value.status||'Menunggu'];
-    if(isNew)data.reimburse.unshift(record);else data.reimburse[index]=record;
+    if(isNew)data.reimburse.unshift(record);else data.reimburse[currentIndex]=record;
     const documents=read(storage);documents[code]=value;
     localStorage.setItem(storage,JSON.stringify(documents));
     persist();
@@ -1086,7 +1097,13 @@ function openReimbursementLetter(index,isNew=false){
   // Keep the table on the same left/right print guides as the header and signature.
   const printFullWidthLetter=()=>{const result=save();if(!result)return;const {value,total}=result,items=value.items.map((i,n)=>`<tr><td class="center no-col">${n+1}</td><td class="name-col">${esc(i.name)}</td><td class="center quantity-col">${esc(i.quantity||'-')}</td><td class="price-col">${money(i.amount)}</td></tr>`).join('');openPrintWindow('Surat Permohonan Reimbursement',`<style>.rb-print-table{width:100%!important;max-width:100%;table-layout:fixed!important;margin:4mm 0 0!important}.rb-print-table th,.rb-print-table td{white-space:normal;overflow-wrap:anywhere}.rb-print-table .no-col{width:9%;text-align:center}.rb-print-table .name-col{width:48%}.rb-print-table .quantity-col{width:18%;text-align:center}.rb-print-table .price-col{width:25%;white-space:nowrap}.rb-print-table .total-label{text-align:right}.rb-letter-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12mm;margin:0 0 7mm}.rb-letter-head p{margin:0}.rb-letter-date{text-align:right;white-space:nowrap}.rb-identity{display:grid;grid-template-columns:25mm 4mm auto;gap:0;max-width:130mm}.rb-identity p{display:contents}.rb-identity span{grid-column:1}.rb-identity b{grid-column:2;font-weight:400}.rb-identity em{grid-column:3;font-style:normal}</style><h1 style="text-decoration:underline;margin-bottom:4mm">Surat Permohonan Reimbursement</h1><div class="rb-letter-head"><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p></div><p class="rb-letter-date">${esc(value.city||'Jakarta')}, ${esc(dateText(value.letterDate))}</p></div><p style="margin-top:6mm">Melalui surat ini saya :</p><div class="rb-identity"><p><span>Nama</span><b>:</b><em>${esc(value.requester)}</em></p><p><span>Jabatan</span><b>:</b><em>${esc(value.position)}</em></p></div><p style="margin-top:6mm">Sehubungan dengan kebutuhan kantor, dibawah ini rincian harganya :</p><table class="rb-print-table"><thead><tr><th style="width:9%">No</th><th style="width:48%">Nama</th><th style="width:18%">Jumlah</th><th style="width:25%">Harga</th></tr></thead><tbody>${items}<tr><td colspan="3" class="total-label"><b>TOTAL HARGA</b></td><td class="price-col"><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closing)}</p><div class="signature">${esc(value.signLabel||'Hormat Kami,')}<br><b>${esc(value.position)}</b><div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);close()};
   $('#rbSave').onclick=()=>{const result=save();if(result)saveTableColors();return result};
-  $('#rbPrint').onclick=()=>{const result=save();if(!result)return;const colors=saveTableColors();printReimbursementLetterPaperAdjusted(result.value,result.total,colors);close()};
+  $('#rbPrint').onclick=()=>{
+    const result=validatedLetter();
+    if(!result)return;
+    const colors={header:$('#rbHeaderColor').value,body:$('#rbBodyColor').value,total:$('#rbTotalColor').value};
+    printReimbursementLetterPaperAdjusted(result.value,result.total,colors);
+    close();
+  };
 }
 
 /* Final document editors: one editable source for reimbursement and requests. */
@@ -1190,15 +1207,16 @@ function parseAttendanceDate(value){
 }
 
 function attendanceWorkedMinutes(from,to){
-  const seconds=value=>{
+  // The original attendance reports calculated from the HH:mm of each punch.
+  // Keep that rule when the source also provides seconds.
+  const minutes=value=>{
     const match=String(value??'').trim().match(/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/);
     if(!match||Number(match[1])>23)return null;
-    return Number(match[1])*3600+Number(match[2])*60+Number(match[3]||0);
+    return Number(match[1])*60+Number(match[2]);
   };
-  const start=seconds(from),end=seconds(to);
+  const start=minutes(from),end=minutes(to);
   if(start===null||end===null)return 0;
-  const elapsed=end-start+(end<start?86400:0);
-  return Math.floor(elapsed/60);
+  return end-start+(end<start?1440:0);
 }
 
 const overtimeNotesKey='ops-overtime-notes';
@@ -2960,7 +2978,7 @@ function installReimbursementReceiptUpload(){
     const existing=receiptCode(modal);if(/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(existing)){preview.src=`/api/reimbursements/${encodeURIComponent(existing)}/receipt`;preview.onload=()=>{preview.classList.add('visible');setStatus(modal,'Foto struk tersimpan di database lokal.');};}
     inputs.forEach(input=>input.onchange=async()=>{try{const file=input.files?.[0];if(!file)return;modal._receiptBlob=await compactImage(file);preview.src=URL.createObjectURL(modal._receiptBlob);preview.classList.add('visible');readButton.disabled=false;setStatus(modal,'Foto siap dibaca. Klik Baca otomatis untuk mengisi total, lalu Simpan.');}catch(error){input.value='';readButton.disabled=true;setStatus(modal,error.message);toast(error.message);}});
     readButton.onclick=()=>readReceipt(modal).catch(error=>{setStatus(modal,`Tidak dapat membaca otomatis: ${error.message}`);toast('Pembacaan struk gagal; periksa koneksi lalu coba lagi, atau isi manual.');});
-    ['#rblSave','#rblPrint','#rbSave','#rbPrint'].forEach(selector=>{const button=modal.querySelector(selector),original=button?.onclick;if(!button||!original)return;button.onclick=async()=>{try{await upload(modal);}catch(error){setStatus(modal,error.message);toast(error.message);return;}return original();};});
+    ['#rblSave','#rblPrint','#rbSave'].forEach(selector=>{const button=modal.querySelector(selector),original=button?.onclick;if(!button||!original)return;button.onclick=async()=>{try{await upload(modal);}catch(error){setStatus(modal,error.message);toast(error.message);return;}return original();};});
   };
   new MutationObserver(()=>document.querySelectorAll('.rb-letter-modal,#finalReimbursementModal').forEach(enhance)).observe(document.body,{childList:true,subtree:true});
   document.querySelectorAll('.rb-letter-modal,#finalReimbursementModal').forEach(enhance);

@@ -18,7 +18,7 @@ const { mergeRows, mergeState, mergePreferences } = require('./dist/data-integri
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.19-r67';
+const buildVersion = '2026.12.19-r68';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
