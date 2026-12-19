@@ -242,7 +242,10 @@ async function run() {
     await page.locator('#managedPosition').fill('Operator QA');
     await page.locator('#managedPassword').fill('qa-menu-123');
     await page.locator('#managedRole').selectOption('Viewer');
+    const passwordTop=()=>page.locator('#managedPassword').evaluate(el=>el.getBoundingClientRect().top+scrollY);
+    const beforeOpen=await passwordTop();
     await page.locator('#managedPermissions summary').click();
+    assert.equal(await passwordTop(),beforeOpen,'Dropdown tidak menggeser kata sandi');
     await page.locator('#managedPermissions input[value="attendance"]').check();
     await page.locator('#managedPermissions input[value="monthly"]').uncheck();
     assert.equal(await page.locator('#managedPermissionsCount').innerText(),'2 menu dipilih');

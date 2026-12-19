@@ -18,7 +18,7 @@
         edit.insertAdjacentElement('afterend',control);
       }
       control.dataset.delete=`${module}:${index}`;
-      control.textContent='Hapus';
+      if(control.textContent!=='Hapus')control.textContent='Hapus';
       cell.classList.add('record-action-cell');
     });
     const page=document.querySelector(`.report-page[data-module="${module}"]`),title=page?.querySelector('.section-title');

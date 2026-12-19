@@ -30,7 +30,15 @@
         live.delete(key);
       }
       for (const [key, row] of after) if (!before.has(key)) live.set(key, row);
-      return [...live.values()];
+      // Editing a row changes its signature. Keep the submitted display order
+      // without resurrecting rows removed by another device.
+      const ordered = [];
+      for (const key of after.keys()) {
+        if (!live.has(key)) continue;
+        ordered.push(live.get(key));
+        live.delete(key);
+      }
+      return ordered.concat([...live.values()]);
   }
   function dateKey(value) {
     if (value instanceof Date) return `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;

@@ -46,6 +46,23 @@
   .page .panel { border-color:#e1e8f2; border-radius:14px; }
   #toast { bottom:80px!important; right:20px; max-width:min(420px,calc(100vw - 40px)); }
   .database-save-indicator { max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .letter-colors { grid-column:1/-1; min-width:0; padding:12px; border:1px solid #dbe5f4; border-radius:10px; background:#f7faff; }
+  .letter-colors-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); gap:10px; margin-top:8px; }
+  .letter-color-tools { display:grid; grid-template-columns:34px minmax(55px,1fr) auto; gap:5px; align-items:center; }
+  .letter-color-tools input[type="color"] { width:34px!important; min-width:0!important; height:34px!important; padding:3px!important; }
+  .letter-color-tools input[type="text"] { width:100%; min-width:0!important; padding:6px!important; font:13px/1.4 monospace; }
+  .letter-color-tools button { padding:6px!important; min-width:0!important; }
+  .letter-color-tools input[aria-invalid="true"] { border-color:#b42318; }
+  #app :is(.record-action-cell,.request-actions) button {
+    display:inline-flex; align-items:center; justify-content:center; vertical-align:middle;
+    min-height:34px; padding:6px 10px; margin:2px; font-size:12px; border-radius:9px;
+  }
+  #app .request-actions { display:flex; flex-wrap:wrap; gap:4px; }
+  #app #reimburseRows .record-action-cell { white-space:normal; min-width:160px; }
+  #app .copy-letter-action { color:#2355b4; background:#edf4ff; border-color:#cadcfb; }
+  #app .copy-letter-action:hover { background:#dceaff; }
+  #app :is(.record-action-cell,.request-actions) button:focus-visible { outline:2px solid #3166cf; outline-offset:1px; }
+  #localUserManager #loginUserForm { align-items:start!important; }
   #localUserManager .user-access-controls { grid-column:span 2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; min-width:0; }
   .user-menu-access { display:grid; gap:6px; min-width:0; }
   #managedPermissionsLabel { font-size:12px; font-weight:700; color:#52627d; }

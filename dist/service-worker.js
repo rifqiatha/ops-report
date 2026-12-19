@@ -1,5 +1,5 @@
 /* OPS Report app-shell cache. API and uploaded documents are never cached. */
-const CACHE = 'ops-report-shell-20261219-r72';
+const CACHE = 'ops-report-shell-20261220-r73';
 const SHELL = [
   '/', '/index.html', '/styles.css?v=20261202-r15', '/image-resize.css',
   '/operational-import.css', '/data-controls.css', '/expenses-academy.css?v=20261209-r53',
@@ -7,11 +7,11 @@ const SHELL = [
   '/login-experience.css?v=20261209-r53', '/login-media-library.css?v=20261202-r26',
   '/responsive.css?v=20261202-r15', '/internet-report.css?v=20261124-v2',
   '/record-actions.css?v=20261124-v2', '/deployment-fixes.css?v=20261202-r15',
-  '/app.js?v=20261219-r72', '/expenses-academy.js?v=20261209-r53',
+  '/app.js?v=20261220-r73', '/expenses-academy.js?v=20261209-r53',
   '/responsive.js?v=20261202-r15', '/ui-cleanup.js?v=20261123-server-actions-v1',
-  '/internet-report.js?v=20261219-r64', '/record-actions.js?v=20261124-v3',
-  '/ai-assistant.js?v=2026.12.19-r64', '/data-integrity.js?v=20261219-r70', '/workspace-polish.css?v=20261219-r64', '/attachments.js?v=20261219-r64',
-  '/auth-workspace.css?v=20261219-r72', '/workspace-layout.js?v=20261219-r71',
+  '/internet-report.js?v=20261219-r64', '/record-actions.js?v=20261220-r73',
+  '/ai-assistant.js?v=2026.12.19-r64', '/data-integrity.js?v=20261220-r73', '/workspace-polish.css?v=20261219-r64', '/attachments.js?v=20261219-r64',
+  '/auth-workspace.css?v=20261220-r73', '/workspace-layout.js?v=20261219-r71',
   '/temperature-print.js?v=20261219-r64', '/temperature-print.css?v=20261219-r64',
   '/manifest.webmanifest?v=20261209-r53', '/icons/ops-report-icon.svg?v=20261209-r53'
 ];

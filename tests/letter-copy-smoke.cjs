@@ -1,0 +1,121 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright-core');
+const url=process.env.OPS_TEST_URL;
+assert.equal(url,'http://127.0.0.1:43873');
+const rb='RB-QA-100',pb='PB-QA-101';
+const palette={header:'#123abc',body:'#f1f2f3',total:'#e0fae1'};
+const rbKey='ops-reimbursement-letter',pbKey='ops-request-final';
+const rbColors='ops-reimbursement-table-colors',pbColors='ops-request-table-colors';
+const preferences={
+  [rbColors]:{[rb]:palette},[pbColors]:{[pb]:palette},
+  [rbKey]:{[rb]:{letterDate:'2026-11-18',requester:'QA',recipient:'QA Tujuan',closing:'Penutup RB',status:'Disetujui',items:[{name:'Galon QA',quantity:'2 pcs',amount:'60000'}]}},
+  [pbKey]:{[pb]:{date:'2026-11-18',requester:'QA',recipient:'QA Tujuan',invoiceNumber:'INV-QA-01',company:'QA Corp',items:[{name:'Kabel QA',quantity:'2',unit:'pcs',price:'15000'}]}},
+  'ops-request-openings':{[pb]:'Pembuka QA'},
+  'ops-request-invoice-headers':{[pb]:{city:'Bandung'}},
+  'ops-request-invoice-closings':{[pb]:'Penutup invoice QA'}
+};
+async function state(body){
+  const response=await fetch(url+'/api/state',body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined);
+  assert(response.ok,await response.clone().text());
+  return response.json();
+}
+async function run(){
+  await state({
+    data:{
+      attendance:[['QA','18 Nov 2026','08:00','17:00','Hadir']],
+      reimburse:[[rb,'18 Nov 2026','QA','Galon QA','Rp60.000','Disetujui']],
+      request:[[pb,'18 Nov 2026','Kabel QA','2 pcs','Kebutuhan QA','Disetujui']]
+    },
+    preferences:Object.fromEntries(Object.entries(preferences).map(([key,value])=>[key,JSON.stringify(value)]))
+  });
+  assert.equal((await state()).data.reimburse[0][0],rb);
+  const browser=await chromium.launch({headless:true,executablePath:process.env.OPS_TEST_BROWSER||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'});
+  try{
+    const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
+    const page=await context.newPage();
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.stack));
+    const warnings=[];
+    page.on('console',message=>{if(message.type()==='warning')warnings.push(message.text());});
+    await page.addInitScript(()=>{const open=window.open.bind(window);window.open=(...args)=>{const win=open(...args);if(win)win.print=()=>{};return win;};});
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>window.opsDatabaseReady);
+    if(await page.locator('#login').isVisible()){
+      await page.locator('#password').fill('admin123');
+      await page.locator('#loginBtn').click();
+    }
+    assert.equal(await page.evaluate(()=>data.reimburse[0][0]),rb);
+    const get=(snapshot,key,id)=>JSON.parse(snapshot.preferences[key])[id];
+    for(const [module,id,prefix,key,colorKey] of [['reimburse',rb,'rb',rbKey,rbColors],['request',pb,'rq',pbKey,pbColors]]){
+      await page.locator(`.nav[data-page="${module}"]`).click();
+      const copy=page.getByRole('button',{name:`Salin surat ${id}`});
+      await copy.click({timeout:5000}).catch(async error=>{
+        throw new Error(error.message+' '+JSON.stringify(await page.locator(`#${module}Rows tr`).evaluateAll(rows=>rows.map(row=>row.cells[0]?.textContent)))+' '+[...errors,...warnings].join(' | '));
+      });
+      const hex=page.locator(`#${prefix}HeaderColorHex`);
+      assert.equal(await hex.inputValue(),'#123ABC');
+      await page.getByRole('button',{name:'Salin kode warna Kepala tabel'}).click();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'#123ABC');
+      if(module==='request'){
+        assert.equal(await page.locator('#fqOpening').inputValue(),'Pembuka QA');
+        assert.equal(await page.locator('#fqInvoiceClosing').inputValue(),'Penutup invoice QA');
+        assert.equal(await page.locator('[data-ih="city"]').inputValue(),'Bandung');
+        assert.equal(await page.locator('#fqInvoiceNumber').inputValue(),'');
+      }else assert.equal(await page.locator('#rbStatus').inputValue(),'Menunggu');
+      const [popup]=await Promise.all([page.waitForEvent('popup'),page.locator(module==='reimburse'?'#rbPrint':'#fqPrintRequest').click()]);
+      assert.match(await popup.locator('body').innerText(),module==='reimburse'?/Galon QA/:/Kabel QA/);
+      assert.match(await popup.content(),/#123abc/i);
+      await popup.close();
+      await page.evaluate(()=>window.opsSaveState());
+      assert.equal((await state()).data[module].length,1,'printing a draft does not save it');
+      await copy.click();
+      await hex.fill('ABCDEF');
+      await hex.press('Tab');
+      assert.equal(await hex.inputValue(),'#ABCDEF');
+      await page.locator(module==='reimburse'?'#rbSave':'#fqSave').click();
+      await page.evaluate(()=>window.opsSaveState());
+      const saved=await state();
+      const copyRow=saved.data[module].find(row=>row[0]!==id);
+      assert.equal(saved.data[module].length,2);
+      assert.equal(copyRow[5],'Menunggu');
+      assert.deepEqual(get(saved,key,id),preferences[key][id]);
+      assert.deepEqual(get(saved,key,copyRow[0]).items,preferences[key][id].items);
+      assert.deepEqual(get(saved,colorKey,id),palette);
+      assert.deepEqual(get(saved,colorKey,copyRow[0]),{...palette,header:'#abcdef'});
+      if(module==='request'){
+        assert.equal(get(saved,'ops-request-invoice-headers',copyRow[0]).city,'Bandung');
+        assert.equal(get(saved,'ops-request-invoice-closings',copyRow[0]),'Penutup invoice QA');
+      }
+      await page.locator(module==='reimburse'?'#finalReimbursementModal .close':'#finalRequestModal .close').click();
+      // Simulate a server response with the opposite order to the visible table.
+      const row=code=>page.locator('#'+module+'Rows tr').filter({hasText:code});
+      const edit=code=>row(code).locator('[data-edit],[data-request-document]').first().click();
+      const modal=page.locator(module==='reimburse'?'#finalReimbursementModal':'#finalRequestModal');
+      await page.evaluate(key=>{data[key].reverse();},module);
+      await edit(id);
+      assert.equal(await modal.locator('h3').innerText(),id);
+      await modal.locator('.close').click();
+      await edit(copyRow[0]);
+      assert.equal(await modal.locator('h3').innerText(),copyRow[0]);
+      await page.locator(module==='reimburse'?'#rbRequester':'#fqRequester').fill('Edited QA');
+      await page.locator(module==='reimburse'?'#rbSave':'#fqSave').click();
+      await page.evaluate(()=>window.opsSaveState());
+      const changed=await state();
+      assert.equal(get(changed,key,copyRow[0]).requester,'Edited QA');
+      assert.deepEqual(get(changed,key,id),preferences[key][id]);
+      await modal.locator('.close').click();
+      await page.evaluate(key=>{data[key].reverse();},module);
+      let confirmation='';
+      page.once('dialog',async dialog=>{confirmation=dialog.message();await dialog.accept();});
+      await row(copyRow[0]).getByRole('button',{name:'Hapus',exact:true}).click();
+      assert.ok(confirmation.includes(copyRow[0]),confirmation);
+      await page.evaluate(()=>window.opsSaveState());
+      const remaining=await state();
+      assert.deepEqual(remaining.data[module].map(record=>record[0]),[id]);
+      assert.deepEqual(get(remaining,key,id),preferences[key][id]);
+    }
+    assert.deepEqual(errors,[]);
+    console.log('PASS: both letter copies keep items and colors, HEX clipboard/edit, new draft status, print without save, edit/delete after reversing rows, source untouched.');
+  }finally{await browser.close();}
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});
