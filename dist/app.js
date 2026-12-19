@@ -11,7 +11,7 @@ try{const saved=JSON.parse(localStorage.getItem('ops-report-data'));if(saved)Obj
 let persist=()=>{try{localStorage.setItem('ops-report-data',JSON.stringify(data));}catch(error){if(error?.name==='QuotaExceededError'){document.documentElement.dataset.cacheLimited='1';return false;}return false;}return true;};
 // XLSX cukup diambil ketika pengguna benar-benar mengimpor file. Satu promise
 // bersama mencegah dua klik impor memuat pustaka besar secara bersamaan.
-window.opsEnsureXlsx=()=>{if(window.XLSX)return Promise.resolve(window.XLSX);if(window.__opsXlsxPromise)return window.__opsXlsxPromise;window.__opsXlsxPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.dataset.opsXlsxLoader='1';script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';script.onload=()=>window.XLSX?resolve(window.XLSX):reject(new Error('Pustaka Excel tidak tersedia.'));script.onerror=()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.'));document.head.append(script);});return window.__opsXlsxPromise;};
+window.opsEnsureXlsx=()=>{if(window.XLSX)return Promise.resolve(window.XLSX);if(window.__opsXlsxPromise)return window.__opsXlsxPromise;window.__opsXlsxPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.dataset.opsXlsxLoader='1';script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';script.onload=()=>window.XLSX?resolve(window.XLSX):reject(new Error('Pustaka Excel tidak tersedia.'));script.onerror=()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.'));document.head.append(script);});window.__opsXlsxPromise=window.__opsXlsxPromise.catch(error=>{window.__opsXlsxPromise=null;throw error;});return window.__opsXlsxPromise;};
 /* Satu aturan label untuk sinkron Sheets lama, cache browser, Absensi, dan
    Lemburan. Warna baris sudah menyatakan jenis hari, sehingga prefiks kategori
    tidak boleh tercetak sebagai bagian dari alasan. */
@@ -49,7 +49,7 @@ function render(){
  // startup dan penyimpanan terasa sangat lambat.
  const firstPage=rows=>rows.slice(0,15);
  $('#attendanceRows').innerHTML=firstPage(data.attendance).map((r,i)=>`<tr>${r.slice(0,4).map(x=>`<td>${esc(x)}</td>`).join('')}<td>${status(r[4])}</td><td>${edit('attendance',i)}</td></tr>`).join('');
- $('#workRows').innerHTML=firstPage(data.work).map((r,i)=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}<td>${edit('work',i)} <button class="text-btn print-row" data-print="work">⎙</button></td></tr>`).join('');
+ if(window.__opsRenderFilteredWorkPage)window.__opsRenderFilteredWorkPage();else $('#workRows').innerHTML=firstPage(data.work).map((r,i)=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}<td>${edit('work',i)} <button class="text-btn print-row" data-print="work">⎙</button></td></tr>`).join('');
  $('#serverRows').innerHTML=firstPage(data.server).map((r,i)=>`<tr>${r.map((x,n)=>`<td>${n===5?status(x):n===6?paraf(x):esc(x)}</td>`).join('')}<td>${edit('server',i)}</td></tr>`).join('');
  ['reimburse','request'].forEach(k=>$('#'+k+'Rows').innerHTML=firstPage(data[k]).map((r,i)=>`<tr>${r.map((x,n)=>`<td>${n===r.length-1?status(x):esc(x)}</td>`).join('')}<td>${edit(k,i)} <button class="text-btn print-row" data-print="${k}">⎙</button></td></tr>`).join(''));
  $('#activity').innerHTML=data.work.slice(0,3).map((r,i)=>`<div class="activity-item"><span class="activity-icon">${i===0?'☎':i===1?'▣':'⚡'}</span><div><b>${esc(r[2])}</b><span>${esc(r[1])} · ${esc(r[0])}</span></div></div>`).join('');renderMonthly();
@@ -109,7 +109,7 @@ queueMicrotask(installCompactMonthlyPrint);
 function installMonthlyTemplate(){const sheet=$('#monthlyTemperature'),rows=$('#monthlyTemperatureRows'),button=$('#monthlyPrint');if(!sheet||!rows||sheet.dataset.templateReady)return;sheet.dataset.templateReady='1';sheet.classList.add('monthly-template');const months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];const key='ops-monthly-leave-days';let leave={};try{leave=JSON.parse(localStorage.getItem(key)||'{}')}catch{}const control=document.createElement('div');control.id='monthlyPeriodControls';control.innerHTML=`<label>Periode <select id="monthlyMonth">${months.map((m,i)=>`<option value="${i}" ${i===10?'selected':''}>${m}</option>`).join('')}</select></label><select id="monthlyYear">${[2025,2026,2027,2028].map(y=>`<option ${y===2026?'selected':''}>${y}</option>`).join('')}</select><label>Tanggal <select id="monthlyLeaveDay"></select></label><select id="monthlyLeaveStatus"><option value="leave">Cuti / Izin (kuning)</option><option value="work">Hari kerja normal</option></select><button type="button" id="applyMonthlyLeave">Terapkan</button>`;sheet.before(control);const getPeriod=()=>({month:Number($('#monthlyMonth').value),year:Number($('#monthlyYear').value),room:$('#monthlyRoom')?.value||'Lantai 5'});const daysIn=()=>new Date(getPeriod().year,getPeriod().month+1,0).getDate();const leaveKey=(day)=>{const p=getPeriod();return `${p.room}-${p.year}-${p.month}-${day}`};const formatDate=(date)=>date.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});const updateDayOptions=()=>{$('#monthlyLeaveDay').innerHTML=Array.from({length:daysIn()},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('')};const renderTemplate=()=>{const p=getPeriod(),total=daysIn();$('#sheetPeriod').textContent=`${months[p.month]} ${p.year}`;sheet.querySelector('.sheet-title h2').textContent=`Pengecekan Bulanan Suhu Ruang Server (${p.room})`;const readings=data.server.filter(r=>r[1]===p.room);rows.innerHTML=Array.from({length:total},(_,i)=>{const day=i+1,date=new Date(p.year,p.month,day),dateText=`${String(day).padStart(2,'0')}/${String(p.month+1).padStart(2,'0')}/${p.year}`,record=readings.find(r=>r[0]===dateText),isLeave=!!leave[leaveKey(day)],weekend=[0,6].includes(date.getDay());return `<tr class="${isLeave?'leave-row':weekend?'weekend':''}" data-day="${day}" title="Klik dua kali untuk tandai atau hapus Cuti/Izin"><td>${day}</td><td>${dateText}</td><td>${formatDate(date)}</td><td>${record?.[2]||''}</td><td>${record?.[3]||''}</td><td>${record?.[4]||''}</td><td>${record?.[5]==='Normal'?'✓':''}</td><td>${record&&record[5]!=='Normal'?'✓':''}</td><td>${record?paraf(record[6]):''}</td></tr>`}).join('');let approval=sheet.querySelector('.monthly-approval');if(!approval){approval=document.createElement('table');approval.className='monthly-approval';sheet.appendChild(approval)}approval.innerHTML=`<thead><tr><th colspan="2">Catatan</th><th>Pengecekan di Server</th><th>Approval</th></tr></thead><tbody>${Array.from({length:5},(_,i)=>`<tr class="note-row"><td class="note-number">${i+1}</td><td contenteditable="true"></td>${i===0?'<td rowspan="5" class="signature-cell">Rifqi Muhammad A<small>Tgl : ................................</small></td><td rowspan="5" class="signature-cell">Yuna Sukmana<small>Tgl : ................................</small></td>':''}</tr>`).join('')}</tbody>`};const persist=()=>localStorage.setItem(key,JSON.stringify(leave));const toggleDay=day=>{const id=leaveKey(day);leave[id]?delete leave[id]:leave[id]=true;persist();renderTemplate();toast(leave[id]?'Ditandai Cuti / Izin.':'Penanda Cuti / Izin dihapus.')};$('#monthlyMonth').onchange=()=>{updateDayOptions();renderTemplate()};$('#monthlyYear').onchange=()=>{updateDayOptions();renderTemplate()};$('#monthlyRoom')?.addEventListener('change',renderTemplate);$('#applyMonthlyLeave').onclick=()=>{const day=Number($('#monthlyLeaveDay').value),id=leaveKey(day);if($('#monthlyLeaveStatus').value==='leave')leave[id]=true;else delete leave[id];persist();renderTemplate();toast('Status hari diperbarui.');};rows.addEventListener('dblclick',e=>{const row=e.target.closest('tr[data-day]');if(row)toggleDay(Number(row.dataset.day))});button.onclick=()=>{const p=getPeriod(),copy=sheet.cloneNode(true);copy.querySelectorAll('[contenteditable]').forEach(x=>x.removeAttribute('contenteditable'));const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');win.document.write(`<!doctype html><html><head><title>Pengecekan ${p.room}</title><style>@page{size:A4 portrait;margin:9mm 12mm}body{margin:0;font:7.5pt Arial;color:#111;width:186mm}.monthly-table,.monthly-approval{width:100%;border-collapse:collapse;table-layout:fixed}.monthly-table th,.monthly-table td,.monthly-approval th,.monthly-approval td{border:1px solid #555;text-align:center;vertical-align:middle;padding:.75mm;line-height:1.05}.monthly-table th{background:#aaa}.monthly-table td{height:4.8mm}.leave-row td{background:#fff700!important}.weekend td{background:#ff2020!important}.monthly-approval{font-size:7pt;margin-top:3mm}.monthly-approval .note-row td{height:4.8mm}.monthly-approval td:nth-child(2){text-align:left}h2{text-align:center;font-size:14pt;margin:0 0 3mm}.sheet-subtitle,.sheet-title p{display:none}img{max-width:11mm;max-height:4.5mm;object-fit:contain}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${copy.innerHTML}</body></html>`);win.document.close();setTimeout(()=>win.print(),350)};updateDayOptions();renderTemplate()}
 queueMicrotask(installMonthlyTemplate);
 setTimeout(()=>$('#monthlyTemperature .monthly-notes')?.remove(),3300);
-function installOperationalPagination(){if(document.body.dataset.operationalPagination)return;document.body.dataset.operationalPagination='1';const monthNames=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'],monthLookup={jan:0,januari:0,feb:1,februari:1,mar:2,maret:2,apr:3,april:3,mei:4,may:4,jun:5,juni:5,jul:6,juli:6,agu:7,agustus:7,aug:7,sep:8,september:8,okt:9,oktober:9,oct:9,nov:10,november:10,des:11,desember:11,dec:11},pageSize=15,pages={attendance:1,work:1,server:1,reimburse:1,request:1};const parsePeriod=value=>{const text=String(value||'').toLowerCase(),numeric=text.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(numeric)return{month:Number(numeric[2])-1,year:Number(numeric[3])};const year=Number((text.match(/(20\d{2})/)||[])[1]);const key=Object.keys(monthLookup).find(item=>new RegExp(`\\b${item}\\b`).test(text));return Number.isFinite(year)&&key!==undefined?{month:monthLookup[key],year}:null};const latestPeriod=rows=>{const found=rows.map(row=>parsePeriod(row[1]||row[0])).filter(Boolean).sort((a,b)=>b.year-a.year||b.month-a.month)[0];return found||{month:10,year:2026}};const optionMonths=(selected)=>monthNames.map((name,index)=>`<option value="${index}" ${index===selected?'selected':''}>${name}</option>`).join('');const optionYears=(selected,rows)=>{const years=[2025,2026,2027,2028,...rows.map(row=>parsePeriod(row[1]||row[0])?.year).filter(Boolean)];return [...new Set(years)].sort((a,b)=>a-b).map(year=>`<option value="${year}" ${year===selected?'selected':''}>${year}</option>`).join('')};const setupFilters=(module,withCategories=false)=>{const section=$(`#${module}`),filter=section?.querySelector('.filter');if(!filter)return;const period=latestPeriod(data[module]);filter.innerHTML=`<input placeholder="${module==='attendance'?'Cari nama karyawan...':'Cari judul / kategori...'}" class="search" data-list-search="${module}">${withCategories?`<select data-work-category><option value="">Semua kategori</option>${['Server','Network','Access Control','IP-PBX','CCTV','Lain-lain'].map(category=>`<option>${category}</option>`).join('')}</select>`:''}<label class="period-label">Bulan <select data-period-month="${module}">${optionMonths(period.month)}</select></label><label class="period-label">Tahun <select data-period-year="${module}">${optionYears(period.year,data[module])}</select></label>`};setupFilters('attendance');setupFilters('work',true);const rowHTML={attendance:(row,index)=>`<tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${status(row[4])}</td><td>${edit('attendance',index)}</td></tr>`,work:(row,index)=>`<tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td>${edit('work',index)}</td></tr>`,server:(row,index)=>`<tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td>${status(row[5])}</td><td>${paraf(row[6]||'')}</td><td>${edit('server',index)}</td></tr>`,reimburse:(row,index)=>`<tr><td>${index+1}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${status(row[4])}</td><td>${edit('reimburse',index)}</td></tr>`,request:(row,index)=>`<tr><td>${index+1}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${status(row[4])}</td><td>${edit('request',index)}</td></tr>`};const filterRows=module=>{let rows=data[module].map((row,index)=>({row,index}));const section=$(`#${module}`),search=section?.querySelector(`[data-list-search="${module}"]`)?.value.trim().toLowerCase()||'';if(search)rows=rows.filter(({row})=>row.join(' ').toLowerCase().includes(search));const month=section?.querySelector(`[data-period-month="${module}"]`),year=section?.querySelector(`[data-period-year="${module}"]`);if(month&&year)rows=rows.filter(({row})=>{const date=parsePeriod(module==='attendance'?row[1]:row[0]);return date&&date.month===Number(month.value)&&date.year===Number(year.value)});if(module==='work'){const category=section?.querySelector('[data-work-category]')?.value;if(category)rows=rows.filter(({row})=>row[1]===category)}return rows};const renderPager=(module,total)=>{const section=$(`#${module}`),existing=section?.querySelector('.data-pagination');if(!section)return;const totalPages=Math.ceil(total/pageSize)||1;if(existing)existing.remove();if(total<=pageSize)return;const current=Math.min(pages[module],totalPages);pages[module]=current;const pager=document.createElement('nav');pager.className='data-pagination';pager.setAttribute('aria-label','Navigasi halaman');pager.innerHTML=`<button type="button" data-page-module="${module}" data-page-number="${current-1}" ${current===1?'disabled':''}>‹ Sebelumnya</button>${Array.from({length:totalPages},(_,i)=>`<button type="button" data-page-module="${module}" data-page-number="${i+1}" class="${i+1===current?'active':''}" aria-label="Halaman ${i+1}">${i+1}</button>`).join('')}<button type="button" data-page-module="${module}" data-page-number="${current+1}" ${current===totalPages?'disabled':''}>Berikutnya ›</button>`;section.querySelector('.table-wrap')?.after(pager)};let drawing=false;const renderPaged=module=>{const target=$(`#${module}Rows`);if(!target)return;const rows=filterRows(module),totalPages=Math.ceil(rows.length/pageSize)||1;pages[module]=Math.min(pages[module],totalPages);const start=(pages[module]-1)*pageSize;target.innerHTML=rows.slice(start,start+pageSize).map(({row,index})=>rowHTML[module](row,index)).join('')||`<tr><td colspan="8" class="empty-table">Tidak ada data pada periode ini.</td></tr>`;renderPager(module,rows.length)};const renderAll=()=>{drawing=true;Object.keys(pages).forEach(renderPaged);requestAnimationFrame(()=>drawing=false)};document.addEventListener('input',event=>{if(event.target.matches('[data-list-search]')){pages[event.target.dataset.listSearch]=1;renderAll()}});document.addEventListener('change',event=>{const target=event.target,periodModule=target.dataset.periodMonth||target.dataset.periodYear;if(periodModule){pages[periodModule]=1;renderAll()}if(target.matches('[data-work-category]')){pages.work=1;renderAll()}});document.addEventListener('click',event=>{const button=event.target.closest('[data-page-module]');if(!button||button.disabled)return;pages[button.dataset.pageModule]=Number(button.dataset.pageNumber);renderAll()});Object.keys(pages).forEach(module=>{const body=$(`#${module}Rows`);if(body)new MutationObserver(()=>{if(!drawing)setTimeout(renderAll,0)}).observe(body,{childList:true})});renderAll()}
+function installOperationalPagination(){if(document.body.dataset.operationalPagination)return;document.body.dataset.operationalPagination='1';const monthNames=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'],monthLookup={jan:0,januari:0,feb:1,februari:1,mar:2,maret:2,apr:3,april:3,mei:4,may:4,jun:5,juni:5,jul:6,juli:6,agu:7,agustus:7,aug:7,sep:8,september:8,okt:9,oktober:9,oct:9,nov:10,november:10,des:11,desember:11,dec:11},pageSize=15,pages={attendance:1,work:1,server:1,reimburse:1,request:1};const parsePeriod=value=>{const text=String(value||'').toLowerCase(),numeric=text.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(numeric)return{month:Number(numeric[2])-1,year:Number(numeric[3])};const year=Number((text.match(/(20\d{2})/)||[])[1]);const key=Object.keys(monthLookup).find(item=>new RegExp(`\\b${item}\\b`).test(text));return Number.isFinite(year)&&key!==undefined?{month:monthLookup[key],year}:null};const latestPeriod=rows=>{const found=rows.map(row=>parsePeriod(row[1]||row[0])).filter(Boolean).sort((a,b)=>b.year-a.year||b.month-a.month)[0];return found||{month:10,year:2026}};const optionMonths=(selected)=>monthNames.map((name,index)=>`<option value="${index}" ${index===selected?'selected':''}>${name}</option>`).join('');const optionYears=(selected,rows)=>{const years=[2025,2026,2027,2028,...rows.map(row=>parsePeriod(row[1]||row[0])?.year).filter(Boolean)];return [...new Set(years)].sort((a,b)=>a-b).map(year=>`<option value="${year}" ${year===selected?'selected':''}>${year}</option>`).join('')};const setupFilters=(module,withCategories=false)=>{const section=$(`#${module}`),filter=section?.querySelector('.filter');if(!filter)return;const period=latestPeriod(data[module]);filter.innerHTML=`<input placeholder="${module==='attendance'?'Cari nama karyawan...':'Cari judul / kategori...'}" class="search" data-list-search="${module}">${withCategories?`<select data-work-category><option value="">Semua kategori</option>${['Server','Network','Access Control','IP-PBX','CCTV','Lain-lain'].map(category=>`<option>${category}</option>`).join('')}</select>`:''}<label class="period-label">Bulan <select data-period-month="${module}">${optionMonths(period.month)}</select></label><label class="period-label">Tahun <select data-period-year="${module}">${optionYears(period.year,data[module])}</select></label>`};setupFilters('attendance');setupFilters('work',true);const rowHTML={attendance:(row,index)=>`<tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${status(row[4])}</td><td>${edit('attendance',index)}</td></tr>`,work:(row,index)=>`<tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td>${edit('work',index)}</td></tr>`,server:(row,index)=>`<tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td>${status(row[5])}</td><td>${paraf(row[6]||'')}</td><td>${edit('server',index)}</td></tr>`,reimburse:(row,index)=>`<tr><td>${index+1}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${status(row[4])}</td><td>${edit('reimburse',index)}</td></tr>`,request:(row,index)=>`<tr><td>${index+1}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${status(row[4])}</td><td>${edit('request',index)}</td></tr>`};const filterRows=module=>{let rows=data[module].map((row,index)=>({row,index}));const section=$(`#${module}`),search=section?.querySelector(`[data-list-search="${module}"]`)?.value.trim().toLowerCase()||'';if(search)rows=rows.filter(({row})=>row.join(' ').toLowerCase().includes(search));const month=section?.querySelector(`[data-period-month="${module}"]`),year=section?.querySelector(`[data-period-year="${module}"]`);if(month&&year)rows=rows.filter(({row})=>{const date=parsePeriod(module==='attendance'?row[1]:row[0]);return date&&date.month===Number(month.value)&&date.year===Number(year.value)});if(module==='work'){const category=section?.querySelector('[data-work-category]')?.value;if(category)rows=rows.filter(({row})=>row[1]===category)}return rows};const renderPager=(module,total)=>{const section=$(`#${module}`),existing=section?.querySelector('.data-pagination');if(!section)return;const totalPages=Math.ceil(total/pageSize)||1;if(existing)existing.remove();if(total<=pageSize)return;const current=Math.min(pages[module],totalPages);pages[module]=current;const pager=document.createElement('nav');pager.className='data-pagination';pager.setAttribute('aria-label','Navigasi halaman');pager.innerHTML=`<button type="button" data-page-module="${module}" data-page-number="${current-1}" ${current===1?'disabled':''}>‹ Sebelumnya</button>${Array.from({length:totalPages},(_,i)=>`<button type="button" data-page-module="${module}" data-page-number="${i+1}" class="${i+1===current?'active':''}" aria-label="Halaman ${i+1}">${i+1}</button>`).join('')}<button type="button" data-page-module="${module}" data-page-number="${current+1}" ${current===totalPages?'disabled':''}>Berikutnya ›</button>`;section.querySelector('.table-wrap')?.after(pager)};let drawing=false;const renderPaged=module=>{if(module==='work'&&window.__opsUsePagedWorkTable)return;const target=$(`#${module}Rows`);if(!target)return;const rows=filterRows(module),totalPages=Math.ceil(rows.length/pageSize)||1;pages[module]=Math.min(pages[module],totalPages);const start=(pages[module]-1)*pageSize;target.innerHTML=rows.slice(start,start+pageSize).map(({row,index})=>rowHTML[module](row,index)).join('')||`<tr><td colspan="8" class="empty-table">Tidak ada data pada periode ini.</td></tr>`;renderPager(module,rows.length)};const renderAll=()=>{drawing=true;Object.keys(pages).forEach(renderPaged);requestAnimationFrame(()=>drawing=false)};document.addEventListener('input',event=>{if(event.target.matches('[data-list-search]')){pages[event.target.dataset.listSearch]=1;renderAll()}});document.addEventListener('change',event=>{const target=event.target,periodModule=target.dataset.periodMonth||target.dataset.periodYear;if(periodModule){pages[periodModule]=1;renderAll()}if(target.matches('[data-work-category]')){pages.work=1;renderAll()}});document.addEventListener('click',event=>{const button=event.target.closest('[data-page-module]');if(!button||button.disabled)return;pages[button.dataset.pageModule]=Number(button.dataset.pageNumber);renderAll()});Object.keys(pages).forEach(module=>{const body=$(`#${module}Rows`);if(body)new MutationObserver(()=>{if(!drawing)setTimeout(renderAll,0)}).observe(body,{childList:true})});renderAll()}
 queueMicrotask(installOperationalPagination);
 function installOnePageMonthlyPrint(){const sheet=$('#monthlyTemperature'),rows=$('#monthlyTemperatureRows'),button=$('#monthlyPrint');if(!sheet||!rows||!button)return;const months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'],days=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];const formatDates=()=>{const month=Number($('#monthlyMonth')?.value||10),year=Number($('#monthlyYear')?.value||2026);rows.querySelectorAll('tr[data-day]').forEach(row=>{const day=Number(row.dataset.day),date=new Date(year,month,day);row.cells[2].textContent=`${days[date.getDay()]}, ${day} ${months[month]} ${year}`})};const setColumns=target=>{const table=target.querySelector('.monthly-table');if(!table)return;table.querySelector('colgroup')?.remove();table.insertAdjacentHTML('afterbegin','<colgroup><col style="width:5%"><col style="width:11%"><col style="width:28%"><col style="width:7%"><col style="width:14%"><col style="width:10%"><col style="width:8%"><col style="width:8%"><col style="width:9%"></colgroup>')};setColumns(sheet);formatDates();new MutationObserver(()=>requestAnimationFrame(()=>{setColumns(sheet);formatDates()})).observe(rows,{childList:true});['monthlyMonth','monthlyYear','applyMonthlyLeave','monthlyRoom'].forEach(id=>$('#'+id)?.addEventListener(id==='applyMonthlyLeave'?'click':'change',()=>setTimeout(formatDates,0)));button.onclick=()=>{formatDates();setColumns(sheet);const p={room:$('#monthlyRoom')?.value||'Lantai 5',month:Number($('#monthlyMonth')?.value||10),year:Number($('#monthlyYear')?.value||2026)},copy=sheet.cloneNode(true);copy.querySelectorAll('[contenteditable]').forEach(node=>node.removeAttribute('contenteditable'));const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pengecekan ${p.room}</title><style>@page{size:A4 portrait;margin:8mm 12mm}html,body{width:186mm;height:281mm;margin:0;overflow:hidden}*{box-sizing:border-box}body{font:6.2pt Arial,sans-serif;color:#111}.monthly-table,.monthly-approval{width:100%;border-collapse:collapse;table-layout:fixed}.monthly-table th,.monthly-table td,.monthly-approval th,.monthly-approval td{border:1px solid #555;text-align:center;vertical-align:middle;line-height:1;padding:.4mm .45mm}.monthly-table th{height:5mm;background:#aaa;font-size:6.2pt;font-weight:700}.monthly-table td{height:4.25mm;font-size:6.2pt;white-space:nowrap}.monthly-table th:nth-child(3),.monthly-table td:nth-child(3){white-space:nowrap;font-size:5.9pt}.monthly-table th small{font-size:5.2pt}.leave-row td{background:#fff700!important}.weekend td{background:#ff2020!important}.monthly-approval{font-size:6pt;margin-top:2mm}.monthly-approval th,.monthly-approval td{padding:.45mm}.monthly-approval .note-row td{height:4.25mm}.monthly-approval td:nth-child(2){text-align:left}.monthly-approval .signature-cell{vertical-align:bottom;font-weight:700}h2{text-align:center;font-size:11pt;margin:0 0 1.5mm}.sheet-subtitle,.sheet-title p{display:none}img{max-width:10mm;max-height:4mm;object-fit:contain}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.monthly-table tr,.monthly-approval tr{break-inside:avoid;page-break-inside:avoid}}</style></head><body>${copy.innerHTML}</body></html>`);win.document.close();setTimeout(()=>win.print(),350)}}
 queueMicrotask(installOnePageMonthlyPrint);
@@ -356,114 +356,14 @@ function installReliableAttendanceImport(){
   $('#attendanceAddButton').onclick=()=>modal('attendance');
   const input=$('#attendanceImportFile');
   const label=$('#attendanceImportButton');
-  const loadXlsx=()=>new Promise((resolve,reject)=>{
-    if(window.XLSX)return resolve(window.XLSX);
-    const script=document.createElement('script');
-    script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-    script.onload=()=>window.XLSX?resolve(window.XLSX):reject(new Error('Pustaka Excel tidak tersedia.'));
-    script.onerror=()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.'));
-    document.head.appendChild(script);
-  });
-  const normal=value=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' ');
-  const monthNames=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-  const formatDate=(value,XLSX)=>{
-    if(value instanceof Date&&!Number.isNaN(value))return `${String(value.getDate()).padStart(2,'0')} ${monthNames[value.getMonth()]} ${value.getFullYear()}`;
-    if(typeof value==='number'){
-      const parts=XLSX.SSF?.parse_date_code(value);
-      if(parts)return `${String(parts.d).padStart(2,'0')} ${monthNames[parts.m-1]} ${parts.y}`;
-    }
-    const text=String(value??'').trim();
-    const ymd=text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
-    if(ymd)return `${ymd[3].padStart(2,'0')} ${monthNames[Number(ymd[2])-1]} ${ymd[1]}`;
-    const dmy=text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
-    if(dmy)return `${dmy[1].padStart(2,'0')} ${monthNames[Number(dmy[2])-1]} ${dmy[3]}`;
-    return text;
-  };
-  const formatTime=value=>{
-    if(value===null||value===undefined||value==='')return '—';
-    if(typeof value==='number'&&value>=0&&value<1){const seconds=Math.round(value*86400);return `${String(Math.floor(seconds/3600)%24).padStart(2,'0')}:${String(Math.floor(seconds/60)%60).padStart(2,'0')}`;}
-    const match=String(value).match(/(\d{1,2})[:.](\d{2})/);
-    return match?`${match[1].padStart(2,'0')}:${match[2]}`:'—';
-  };
-  input.onchange=async()=>{
-    const files=[...(input.files||[])];
-    if(!files.length)return;
-    label.firstChild.textContent=`Membaca ${files.length} file…`;
-    try{
-      const XLSX=await loadXlsx();
-      const buffer=await file.arrayBuffer();
-      const workbook=XLSX.read(buffer,{type:'array',cellDates:true});
-      const sheet=workbook.Sheets[workbook.SheetNames[0]];
-      const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:true});
-      const headerIndex=rows.findIndex(row=>row.some(cell=>['record date','tanggal','date'].includes(normal(cell))));
-      if(headerIndex<0)throw new Error('Kolom tanggal tidak ditemukan pada file absensi.');
-      const headers=rows[headerIndex].map(normal);
-      const column=(names)=>headers.findIndex(header=>names.includes(header));
-      const first=column(['first name','nama','name','employee name']);
-      const last=column(['last name','nama belakang']);
-      const date=column(['record date','tanggal','date']);
-      const clockIn=column(['earliest time','jam masuk','check in','in time']);
-      const clockOut=column(['latest time','jam pulang','check out','out time']);
-      if(first<0||date<0)throw new Error('Kolom nama atau tanggal tidak ditemukan.');
-      const imported=rows.slice(headerIndex+1).map(row=>{
-        const name=[row[first],last>=0?row[last]:''].map(value=>String(value??'').trim()).filter(Boolean).join(' ');
-        const day=formatDate(row[date],XLSX);
-        if(!name||!day)return null;
-        const masuk=formatTime(clockIn>=0?row[clockIn]:'');
-        const pulang=formatTime(clockOut>=0?row[clockOut]:'');
-        const status=masuk==='—'&&pulang==='—'?'Tidak hadir':masuk>'08:15'?'Terlambat':'Hadir';
-        return [name,day,masuk,pulang,status];
-      }).filter(Boolean);
-      if(!imported.length)throw new Error('Tidak ada baris absensi yang dapat dibaca.');
-      data.attendance=imported;
-      persist();
-      toast(`${imported.length} absensi berhasil diimpor. Memuat tampilan…`);
-      setTimeout(()=>location.reload(),450);
-    }catch(error){
-      console.error(error);
-      toast('Gagal impor: '+(error.message||'format file tidak dikenali.'));
-      input.value='';
-      label.firstChild.textContent='⇧ Impor absensi';
-    }
-  };
+  installDailyAttendanceImporter();
 }
 queueMicrotask(installReliableAttendanceImport);
 
 /* Batch importer: replaces the earlier single-file listener without reloading the page. */
 function installAttendanceBatchImport(){
-  const input=$('#attendanceImportFile'),label=$('#attendanceImportButton');
-  if(!input||!label)return;
-  const months=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-  const dateText=(value,XLSX)=>{
-    if(value instanceof Date&&!Number.isNaN(value))return `${String(value.getDate()).padStart(2,'0')} ${months[value.getMonth()]} ${value.getFullYear()}`;
-    if(typeof value==='number'){const d=XLSX.SSF?.parse_date_code(value);if(d)return `${String(d.d).padStart(2,'0')} ${months[d.m-1]} ${d.y}`;}
-    const raw=String(value??'').trim(),ymd=raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/),dmy=raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
-    if(ymd)return `${ymd[3].padStart(2,'0')} ${months[Number(ymd[2])-1]} ${ymd[1]}`;
-    if(dmy)return `${dmy[1].padStart(2,'0')} ${months[Number(dmy[2])-1]} ${dmy[3]}`;
-    return raw;
-  };
-  const clock=value=>{if(value===null||value===undefined||value==='')return '—';if(typeof value==='number'&&value>=0&&value<1){const seconds=Math.round(value*86400);return `${String(Math.floor(seconds/3600)%24).padStart(2,'0')}:${String(Math.floor(seconds/60)%60).padStart(2,'0')}`;}const found=String(value).match(/(\d{1,2})[:.](\d{2})/);return found?`${found[1].padStart(2,'0')}:${found[2]}`:'—'};
-  input.onchange=async()=>{
-    const files=[...(input.files||[])];if(!files.length)return;
-    label.firstChild.textContent=`Membaca ${files.length} file…`;
-    try{
-      if(!window.XLSX)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';script.onload=resolve;script.onerror=()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.'));document.head.appendChild(script)});
-      if(!window.XLSX)throw new Error('Pustaka Excel belum siap. Coba lagi setelah koneksi tersedia.');
-      const all=[];
-      for(const file of files){
-        const book=window.XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true}),sheet=book.Sheets[book.SheetNames[0]],rows=window.XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:true}),normal=value=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]+/g,' '),headerAt=rows.findIndex(row=>row.some(cell=>['record date','tanggal','date'].includes(normal(cell))));
-        if(headerAt<0)throw new Error(`Kolom tanggal tidak ditemukan pada ${file.name}.`);
-        const headers=rows[headerAt].map(normal),column=names=>headers.findIndex(name=>names.includes(name)),first=column(['first name','nama','name','employee name']),last=column(['last name','nama belakang']),date=column(['record date','tanggal','date']),inTime=column(['earliest time','jam masuk','check in','in time']),outTime=column(['latest time','jam pulang','check out','out time']);
-        if(first<0||date<0)throw new Error(`Kolom nama atau tanggal tidak ditemukan pada ${file.name}.`);
-        rows.slice(headerAt+1).forEach(row=>{const name=[row[first],last>=0?row[last]:''].map(value=>String(value??'').trim()).filter(Boolean).join(' '),day=dateText(row[date],window.XLSX);if(!name||!day)return;const masuk=clock(inTime>=0?row[inTime]:''),pulang=clock(outTime>=0?row[outTime]:''),status=masuk==='—'&&pulang==='—'?'Tidak hadir':masuk>'08:15'?'Terlambat':'Hadir';all.push([name,day,masuk,pulang,status])});
-      }
-      if(!all.length)throw new Error('Tidak ada baris absensi yang dapat dibaca.');
-      data.attendance=[...new Map(all.map(row=>[`${row[0]}|${row[1]}`,row])).values()];persist();render();toast(`${data.attendance.length} absensi dari ${files.length} file berhasil diimpor.`);
-    }catch(error){toast('Gagal impor: '+(error.message||'format file tidak dikenali.'));}
-    finally{input.value='';label.firstChild.textContent='⇧ Impor absensi';}
-  };
+  installDailyAttendanceImporter();
 }
-setTimeout(installAttendanceBatchImport,40);
 
 /* Editable leave/holiday descriptions while preserving the compact monthly sheet. */
 function installEditableMonthlyDayNotes(){
@@ -1624,8 +1524,8 @@ function installReliableUploadsAndPolish(){
   const note=(module,files)=>{const all=readMeta(),items=files.map(file=>({name:file.name,type:file.type||file.name.split('.').pop(),size:file.size,uploadedAt:new Date().toISOString()}));all[module]=[...(all[module]||[]),...items].slice(-25);writeMeta(all);const status=$(`#${module} .upload-file-status`);if(status)status.textContent=`Lampiran terakhir: ${items.map(item=>item.name).join(', ')}`;};
   const normal=value=>String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const serverDate=value=>{if(typeof value==='number'&&window.XLSX?.SSF){const parsed=XLSX.SSF.parse_date_code(value);if(parsed)return `${String(parsed.d).padStart(2,'0')}/${String(parsed.m).padStart(2,'0')}/${parsed.y}`;}const raw=String(value||'').trim(),numeric=raw.match(/^(\d{1,2})\/(\d{1,2})\/(20\d{2})$/);if(numeric)return `${numeric[1].padStart(2,'0')}/${numeric[2].padStart(2,'0')}/${numeric[3]}`;const date=new Date(raw);return Number.isNaN(date)?'':`${String(date.getDate()).padStart(2,'0')}/${String(date.getMonth()+1).padStart(2,'0')}/${date.getFullYear()}`;};
-  const importServerExcel=async file=>{const XLSX=await window.opsEnsureXlsx();const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true}),output=[];book.SheetNames.forEach(sheetName=>{const rows=XLSX.utils.sheet_to_json(book.Sheets[sheetName],{header:1,defval:''}),headerIndex=rows.findIndex(row=>row.some(cell=>['tanggal','suhu','kelembaban','jam'].some(key=>normal(cell)===key||normal(cell).startsWith(key))));if(headerIndex<0)return;const header=rows[headerIndex].map(normal),at=(row,...keys)=>{const index=header.findIndex(item=>keys.some(key=>item===key||item.startsWith(key)));return index<0?'':row[index];};rows.slice(headerIndex+1).forEach(row=>{const date=serverDate(at(row,'tanggal','date')),temperature=String(at(row,'suhu','temperature')).trim(),humidity=String(at(row,'kelembaban','humidity')).trim();if(!date||!temperature)return;const room=String(at(row,'ruangan','room','lokasi')).trim()||'Lantai 5',time=String(at(row,'jam','time')).trim()||'—',description=String(at(row,'keterangan','status')).trim()||'Normal',signature=String(at(row,'paraf','signature')).trim();output.push([date,room,time,temperature.includes('°')?temperature:`${temperature}°C`,humidity.includes('%')?humidity:`${humidity}%`,description,signature]);});});const known=new Set(data.server.map(row=>row.slice(0,6).join('|'))),fresh=output.filter(row=>!known.has(row.slice(0,6).join('|')));if(!fresh.length)throw new Error('Tidak ada data Suhu Server baru yang ditemukan pada Excel.');data.server.unshift(...fresh);persist();render();return fresh.length;};
-  const addUpload=module=>{const section=$('#'+module),title=section?.querySelector('.section-title');if(!section||!title||title.querySelector('[data-universal-upload]'))return;let actions=title.querySelector(':scope > div:last-child');if(!actions||!actions.querySelector('button,label')){actions=document.createElement('div');title.append(actions);}const inputId=`universalUpload${module[0].toUpperCase()+module.slice(1)}`;actions.insertAdjacentHTML('beforeend',`<label class="outline universal-upload" data-universal-upload="${module}">⇧ Unggah File<input id="${inputId}" type="file" accept="${supported}" multiple hidden></label>`);const status=document.createElement('small');status.className='upload-file-status';const old=readMeta()[module];if(old?.length)status.textContent=`Lampiran terakhir: ${old[old.length-1].name}`;title.after(status);$(`#${inputId}`).addEventListener('change',async event=>{const files=[...event.target.files];if(!files.length)return;try{if(module==='server'){const excel=files.filter(file=>/\.xlsx$/i.test(file.name));if(excel.length){const totals=await Promise.all(excel.map(importServerExcel));toast(`${totals.reduce((sum,total)=>sum+total,0)} data Suhu Server berhasil diimpor.`);}}note(module,files);if(module!=='server'||!files.some(file=>/\.xlsx$/i.test(file.name)))toast(`${files.length} file siap dilampirkan pada ${module==='work'?'Laporan Pekerjaan':module==='attendance'?'Absensi':'modul ini'}.`);}catch(error){toast(error.message||'File tidak dapat diproses.');}finally{event.target.value='';}});};
+  const importServerExcel=async file=>{const XLSX=await window.opsEnsureXlsx();const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true}),output=[];book.SheetNames.forEach(sheetName=>{const rows=XLSX.utils.sheet_to_json(book.Sheets[sheetName],{header:1,defval:''}),headerIndex=rows.findIndex(row=>row.some(cell=>['tanggal','suhu','kelembaban','jam'].some(key=>normal(cell)===key||normal(cell).startsWith(key))));if(headerIndex<0)return;const header=rows[headerIndex].map(normal),at=(row,...keys)=>{const index=header.findIndex(item=>keys.some(key=>item===key||item.startsWith(key)));return index<0?'':row[index];};rows.slice(headerIndex+1).forEach(row=>{const date=serverDate(at(row,'tanggal','date')),temperature=String(at(row,'suhu','temperature')).trim(),humidity=String(at(row,'kelembaban','humidity')).trim();if(!date||!temperature)return;const room=String(at(row,'ruangan','room','lokasi')).trim()||'Lantai 5',time=String(at(row,'jam','time')).trim()||'—',description=String(at(row,'keterangan','status')).trim()||'Normal',signature=String(at(row,'paraf','signature')).trim();output.push([date,room,time,temperature.includes('°')?temperature:`${temperature}°C`,humidity.includes('%')?humidity:`${humidity}%`,description,signature]);});});if(!output.length)throw new Error(`${file.name}: tidak ada baris Suhu Server yang valid.`);return output;};
+  const addUpload=module=>{const section=$('#'+module),title=section?.querySelector('.section-title');if(!section||!title||title.querySelector('[data-universal-upload]'))return;let actions=title.querySelector(':scope > div:last-child');if(!actions||!actions.querySelector('button,label')){actions=document.createElement('div');title.append(actions);}const inputId=`universalUpload${module[0].toUpperCase()+module.slice(1)}`;actions.insertAdjacentHTML('beforeend',`<label class="outline universal-upload" data-universal-upload="${module}">⇧ Unggah File<input id="${inputId}" type="file" accept="${supported}" multiple hidden></label>`);const status=document.createElement('small');status.className='upload-file-status';const old=readMeta()[module];if(old?.length)status.textContent=`Lampiran terakhir: ${old[old.length-1].name}`;title.after(status);$(`#${inputId}`).addEventListener('change',async event=>{const files=[...event.target.files];if(!files.length)return;try{if(files.some(file=>file.size>5*1024*1024))throw new Error('Batas lampiran 5 MB per file.');if(module==='server'){const excel=files.filter(file=>/\.xlsx$/i.test(file.name));if(excel.length){await window.opsDatabaseReady;const staged=[];for(const file of excel)staged.push(...await importServerExcel(file));const known=new Set(data.server.map(row=>row.slice(0,6).join('|'))),fresh=staged.filter(row=>{const key=row.slice(0,6).join('|');if(known.has(key))return false;known.add(key);return true;});data.server.unshift(...fresh);persist();render();await window.opsSaveState();toast(`${fresh.length} data Suhu Server baru tersimpan.`);}}await window.opsArchiveFiles(module,files);note(module,files);if(module!=='server'||!files.some(file=>/\.xlsx$/i.test(file.name)))toast(`${files.length} lampiran tersimpan di server untuk ${module==='work'?'Laporan Pekerjaan':module==='attendance'?'Absensi':'modul ini'}.`);}catch(error){toast(error.message||'File tidak dapat diproses.');}finally{event.target.value='';}});};
   ['employees','attendance','overtime','work','server','reimburse','request','monthly'].forEach(addUpload);
   const attendanceTitle=$('#attendance .section-title'),attendanceActions=attendanceTitle?.querySelector(':scope > div:last-child');
   if(attendanceActions&&!$('#attendancePrint')){
@@ -1981,6 +1881,7 @@ function installLoginExperience(){
   $('#loginUserForm')?.addEventListener('submit',event=>{event.preventDefault();const id=$('#loginUserId').value,username=$('#managedUsername').value.trim().toLowerCase(),name=$('#managedName').value.trim(),position=$('#managedPosition').value.trim(),password=$('#managedPassword').value,role=$('#managedRole').value,currentRecord=users.find(user=>user.id===id);if(!username||!name||!position||password.length<8)return toast('Lengkapi pengguna, jabatan, dan gunakan kata sandi minimal 8 karakter.');if(users.some(user=>user.username===username&&user.id!==id))return toast('Nama pengguna sudah digunakan.');if(role==='Super Admin'&&activeUser()?.role!=='Super Admin')return toast('Hanya Super Admin yang dapat menetapkan peran Super Admin.');const record={id:id||`user-${Date.now()}`,username,name,position,password,role};users=id?users.map(user=>user.id===id?record:user):[...users,record];saveUsers();if(currentRecord&&getSession()?.username===currentRecord.username&&currentRecord.username!==username){const session=JSON.stringify({username});localStorage.setItem('ops-report-session',session);sessionStorage.setItem('opsAuth',session);}refresh();resetForm();toast(id?'Pengguna diperbarui.':'Pengguna ditambahkan.');});
   $('#cancelLoginUser')?.addEventListener('click',resetForm);
   $('#loginUserRows')?.addEventListener('click',event=>{const editButton=event.target.closest('[data-edit-login-user]'),deleteButton=event.target.closest('[data-delete-login-user]');if(editButton){const user=users.find(item=>item.id===editButton.dataset.editLoginUser);if(!user)return;$('#loginUserId').value=user.id;$('#managedUsername').value=user.username;$('#managedName').value=user.name;$('#managedPosition').value=user.position||'';$('#managedPassword').value=user.password;$('#managedRole').value=user.role;$('#saveLoginUser').textContent='Simpan perubahan';$('#cancelLoginUser').classList.remove('hidden');return;}if(deleteButton){const id=deleteButton.dataset.deleteLoginUser;if(users.length===1)return toast('Minimal satu pengguna harus tersedia.');const user=users.find(item=>item.id===id);if(!user||user.role==='Super Admin'||!confirm(`Hapus pengguna ${user.name}?`))return toast(user?.role==='Super Admin'?'Super Admin tidak dapat dihapus dari menu ini.':'');users=users.filter(item=>item.id!==id);saveUsers();if(getSession()?.username===user.username){sessionStorage.removeItem('opsAuth');localStorage.removeItem('ops-report-session');}refresh();toast('Pengguna dihapus.');}});
+  window.addEventListener('ops:session-restored',()=>{refresh();setChrome();});
   refresh();
   if(getSession()){login.classList.add('hidden');app.classList.remove('hidden');setChrome();}else{login.classList.remove('hidden');app.classList.add('hidden');}
 }
@@ -2055,6 +1956,7 @@ function installLocalAccessControl(){
   form.addEventListener('submit',()=>setTimeout(()=>{if(!submitted)return;const list=users(),index=list.findIndex(user=>user.username===submitted.username);if(index>=0){list[index].access=submitted.access;localStorage.setItem(storageKey,JSON.stringify(list));}submitted=null;apply();},0));
   $('#loginUserRows')?.addEventListener('click',event=>{const edit=event.target.closest('[data-edit-login-user]');if(!edit)return;setTimeout(()=>{const user=users().find(item=>item.id===edit.dataset.editLoginUser);if(user)setPermissions(allowed(user));},0);});
   $('#loginBtn')?.addEventListener('click',()=>setTimeout(apply,0));
+  window.addEventListener('ops:session-restored',apply);
   migrateLegacyPermissions();
   apply();
 }
@@ -2176,18 +2078,48 @@ function installServerDatabaseBridge(){
     if(!response.ok||!payload.ok)throw new Error(payload.error||'Database tidak dapat dihubungi.');
     return payload;
   };
-  let databaseReady=false,writeTimer=0,hydrating=false;
+  let databaseReady=false,writeTimer=0,hydrating=false,baseline={},baselinePreferences={},lastSaved='',writeChain=Promise.resolve();
+  const saveIndicator=document.createElement('button');saveIndicator.type='button';saveIndicator.className='database-save-indicator';saveIndicator.setAttribute('aria-live','polite');saveIndicator.textContent='Memeriksa data';saveIndicator.title='Status penyimpanan. Klik untuk mencoba menyimpan kembali.';
+  document.querySelector('main > header .top-actions')?.prepend(saveIndicator);
+  const savedStatus=(state,text)=>{document.documentElement.dataset.saveStatus=state;saveIndicator.textContent=text;};
+  saveIndicator.onclick=()=>window.opsSaveState().catch(()=>{});
+  let readyResolve,readyReject;
+  window.opsDatabaseReady=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});
+  window.opsDatabaseReady.catch(()=>{});
   const status=text=>{const node=$('#googleSheetsDualStatus');if(node)node.textContent=text;};
-  const writeState=(keepalive=false)=>request('/api/state',{method:'POST',keepalive,body:JSON.stringify({data,preferences:snapshotPreferences()})});
+  const snapshot=()=>JSON.parse(JSON.stringify(data));
+  const writeState=(keepalive=false)=>{
+    writeChain=writeChain.catch(()=>{}).then(async()=>{
+      if(!databaseReady||hydrating)return;
+      const sent=snapshot(),preferences=snapshotPreferences(),fingerprint=JSON.stringify({data:sent,preferences});
+      if(fingerprint===lastSaved){savedStatus('saved','Tersimpan');return;}
+      savedStatus('saving','Menyimpan…');
+      const result=await request('/api/state',{method:'POST',keepalive,body:JSON.stringify({data:sent,baseData:baseline,preferences,basePreferences:baselinePreferences})});
+      // Retain changes made during the request and rows added by another device.
+      if(result.data){
+        const reconciled=window.opsDataIntegrity.mergeState(result.data,snapshot(),sent);
+        Object.assign(data,reconciled);baseline=result.data;
+      }else baseline=sent;
+      baselinePreferences=result.preferences||preferences;
+      lastSaved=fingerprint;
+      savedStatus('saved','Tersimpan');
+    }).catch(error=>{
+      savedStatus('error','Belum tersimpan · Coba lagi');
+      toast(`Data belum tersimpan di server: ${error.message}`);
+      throw error;
+    });
+    return writeChain;
+  };
   const queueWrite=()=>{
     if(!databaseReady||hydrating)return;
     clearTimeout(writeTimer);
-    writeTimer=setTimeout(()=>writeState().catch(error=>console.warn('Penyimpanan database tertunda:',error.message)),450);
+    writeTimer=setTimeout(()=>writeState().catch(()=>{}),450);
   };
+  window.opsSaveState=async()=>{await window.opsDatabaseReady;clearTimeout(writeTimer);return writeState();};
   const flushWrite=()=>{
     if(!databaseReady||hydrating)return;
     clearTimeout(writeTimer);
-    writeState(true).catch(error=>console.warn('Penyimpanan database gagal:',error.message));
+    writeState(true).catch(()=>{});
   };
   const browserPersist=persist;
   persist=()=>{browserPersist();queueWrite();};
@@ -2211,7 +2143,7 @@ function installServerDatabaseBridge(){
       normalizeStoredCalendarLabels();
     }
     else await request('/api/state',{method:'POST',body:JSON.stringify({data,preferences:snapshotPreferences()})});
-    databaseReady=true;hydrating=false;queueWrite();render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+    baseline=snapshot();baselinePreferences=state.initialized?{...(state.preferences||{})}:snapshotPreferences();databaseReady=true;hydrating=false;readyResolve();render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
     const sync=state.temperatureSync;
     $('#googleSheetsTemperatureSyncDual')?.classList.toggle('connection-ready',Boolean(sync?.configured));
     if(sync?.configured){
@@ -2253,7 +2185,7 @@ function installServerDatabaseBridge(){
       status('Server database sedang mengambil data dua spreadsheet satu kali…');
       const result=await request('/api/temperature/sync',{method:'POST',body:'{}'});
       const state=await request('/api/state');
-      hydrating=true;Object.assign(data,state.data||{});normalizeStoredCalendarLabels();hydrating=false;render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+      hydrating=true;Object.assign(data,state.data||{});baseline=snapshot();lastSaved="";normalizeStoredCalendarLabels();hydrating=false;render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
       status(`Tersimpan di database: ${result.rows} baris • ${new Date(result.updatedAt).toLocaleString('id-ID')}${result.partial?' • sebagian sumber gagal':''}`);
       toast('Sinkronisasi selesai dan tersimpan di database.');
     }catch(error){status(`Sinkronisasi gagal: ${error.message}`);toast('Sinkronisasi database gagal.');}
@@ -2270,7 +2202,8 @@ function installServerDatabaseBridge(){
   };
   bind();
   renderServerState().catch(error=>{
-    databaseReady=false;
+    databaseReady=false;readyReject(error);
+    savedStatus('error','Koneksi data gagal · Muat ulang');
     status(`Database lokal belum berjalan: ${error.message}. Jalankan node server.js.`);
     console.warn('Database lokal tidak tersedia:',error.message);
   });
@@ -2525,12 +2458,12 @@ function installMonthlyParafAndWorkReport(){
     if(!payload?.ok||!Array.isArray(payload.rows))throw new Error(payload?.message||'Respons Web App tidak valid. Pastikan deployment /exec memakai kode terbaru.');
     const imported=payload.rows.map(row=>[displayWorkDate(row.date),String(row.category||'Lain-lain').trim()||'Lain-lain',String(row.title||'').trim(),String(row.detail||'—').trim()||'—',String(row.solution||'—').trim()||'—']).filter(row=>row[0]&&row[2]);
     const merged=new Map(data.work.map(row=>[row.slice(0,3).join('|'),row]));imported.forEach(row=>merged.set(row.slice(0,3).join('|'),row));data.work=[...merged.values()];
-    persist();await call('/api/state',{method:'POST',body:JSON.stringify({data})});render();
+    persist();await window.opsSaveState();render();
     status(`${imported.length} laporan dibaca melalui browser dan tersimpan di database.`);toast('Laporan pekerjaan berhasil dimuat dari spreadsheet.');
   };
   const periods=()=>{const select=$('#workFilterPeriod');if(!select)return;const current=select.value,values=[...new Set(data.work.map(row=>{const d=parseDate(row[0]);return Number.isNaN(d.getTime())?'':`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`} ).filter(Boolean))].sort().reverse();select.innerHTML='<option value="">Semua periode</option>'+values.map(value=>{const [year,month]=value.split('-');return `<option value="${value}">${new Date(+year,+month-1,1).toLocaleDateString('id-ID',{month:'long',year:'numeric'})}</option>`}).join('');select.value=values.includes(current)?current:'';};
   const filtered=()=>{const search=String($('#workFilterSearch')?.value||'').trim().toLowerCase(),category=$('#workFilterCategory')?.value||'',period=$('#workFilterPeriod')?.value||'';return data.work.map((row,index)=>({row,index})).filter(({row})=>{const date=parseDate(row[0]),month=Number.isNaN(date.getTime())?'':`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;return(!category||row[1]===category)&&(!period||month===period)&&(!search||row.join(' ').toLowerCase().includes(search));}).sort((a,b)=>parseDate(b.row[0])-parseDate(a.row[0]));};
-  const renderWork=()=>{periods();const rows=$('#workRows');if(!rows)return;const list=filtered();rows.innerHTML=list.length?list.map(({row,index})=>`<tr><td>${esc(row[0])}</td><td><span class="work-category">${esc(row[1])}</span></td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td><button class="edit-row" data-edit="work:${index}">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" class="empty">Tidak ada laporan yang sesuai dengan filter.</td></tr>';const result=$('#workFilterResult');if(result)result.textContent=`Menampilkan ${list.length} dari ${data.work.length} laporan`;};
+  const renderWork=()=>{periods();if(window.__opsRenderFilteredWorkPage){window.__opsRenderFilteredWorkPage();return;}const rows=$('#workRows');if(!rows)return;const list=filtered();rows.innerHTML=list.length?list.map(({row,index})=>`<tr><td>${esc(row[0])}</td><td><span class="work-category">${esc(row[1])}</span></td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td><td><button class="edit-row" data-edit="work:${index}">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" class="empty">Tidak ada laporan yang sesuai dengan filter.</td></tr>';const result=$('#workFilterResult');if(result)result.textContent=`Menampilkan ${list.length} dari ${data.work.length} laporan`;};
   window.__opsApplyWorkFilter=()=>{renderWork();setTimeout(renderWork,0);};
   const printWork=()=>{const list=filtered(),period=$('#workFilterPeriod')?.selectedOptions?.[0]?.textContent||'Semua periode',category=$('#workFilterCategory')?.value||'Semua kategori';const rows=list.map(({row},index)=>{const d=parseDate(row[0]),month=Number.isNaN(d.getTime())?'—':d.toLocaleDateString('id-ID',{month:'short',year:'2-digit'});return `<tr><td>${index+1}</td><td>${esc(month)}</td><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td><td>${esc(row[3])}</td><td>${esc(row[4])}</td></tr>`}).join('')||'<tr><td colspan="7">Tidak ada data sesuai filter.</td></tr>';const win=open('','_blank');if(!win)return toast('Izinkan pop-up browser untuk mencetak.');win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Laporan Pekerjaan</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:8pt Arial;color:#000}h1{text-align:center;font-size:15pt;margin:0 0 2mm}p{text-align:center;margin:0 0 5mm}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #222;padding:1.4mm;vertical-align:top;overflow-wrap:anywhere}th{background:#c9c9c9;text-align:center;font-weight:700}th:nth-child(1){width:5%}th:nth-child(2){width:8%}th:nth-child(3){width:10%}th:nth-child(4){width:10%}th:nth-child(5){width:22%}th:nth-child(6),th:nth-child(7){width:22.5%}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><h1>LAPORAN PEKERJAAN</h1><p><b>Periode:</b> ${esc(period)} &nbsp; | &nbsp; <b>Kategori:</b> ${esc(category)}</p><table><thead><tr><th>No.</th><th>Bulan</th><th>Tanggal</th><th>Kategori</th><th>Judul</th><th>Detail Permasalahan</th><th>Solusi</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);win.document.close();setTimeout(()=>win.print(),250);};
   const showSavedTokenState=state=>{const panel=$('#workSheetSync'),input=$('#workSheetToken');panel?.classList.toggle('connection-ready',Boolean(state?.configured));if(input&&state?.configured){input.value='';input.placeholder='✓ Token tersimpan di database lokal';}status(state?.configured?(state.lastSyncAt?`Token tersimpan · sinkron terakhir ${new Date(state.lastSyncAt).toLocaleString('id-ID')}`:'Token tersimpan di database lokal. Koneksi siap digunakan.'):'Masukkan token lalu simpan koneksi.');};
@@ -2731,8 +2664,8 @@ function installFilteredWorkPagination(){
   // membuat DOM untuk seluruh daftar laporan.
   window.__opsApplyWorkFilter=()=>{page=1;render();};
   window.__opsRenderFilteredWorkPage=()=>render();
-  document.addEventListener('input',event=>{if(event.target?.id==='workFilterSearch'){page=1;event.stopImmediatePropagation();clearTimeout(searchTimer);searchTimer=setTimeout(schedule,140);}},true);
-  document.addEventListener('change',event=>{if(['workFilterCategory','workFilterPeriod'].includes(event.target?.id)){page=1;event.stopImmediatePropagation();schedule();}},true);
+  document.addEventListener('input',event=>{if(event.target?.id==='workFilterSearch'){page=1;event.stopImmediatePropagation();clearTimeout(searchTimer);if(data.work.length<=pageSize)render();else searchTimer=setTimeout(render,140);}},true);
+  document.addEventListener('change',event=>{if(['workFilterCategory','workFilterPeriod'].includes(event.target?.id)){page=1;event.stopImmediatePropagation();render();}},true);
   document.addEventListener('click',event=>{const button=event.target.closest('[data-work-filter-page]');if(!button||button.disabled)return;event.preventDefault();event.stopImmediatePropagation();event.stopPropagation();page=Number(button.dataset.workFilterPage)||1;render();},true);
   new MutationObserver(schedule).observe(body,{childList:true});
   const style=document.createElement('style');style.id='ops-work-filter-pagination-style';style.textContent='#work .data-pagination:not(.work-filter-pagination){display:none!important}#work .work-filter-pagination{display:flex!important}.work-filter-pagination .pagination-ellipsis{display:inline-grid;place-items:center;width:28px}';document.head.append(style);
@@ -2753,6 +2686,7 @@ function installLocalAdminAutoLogin(){
     sessionStorage.setItem('opsAuth',JSON.stringify(session));
     $('#login')?.classList.add('hidden');
     $('#app')?.classList.remove('hidden');
+    window.dispatchEvent(new Event('ops:session-restored'));
   };
   if(!validSession()&&localStorage.getItem(pauseKey)!=='1'){
     const users=readUsers();
@@ -2787,7 +2721,8 @@ function installBrowserSheetPullFallback(){
     script.src=url.toString();document.head.append(script);
   });
   const saveDatabase=async()=>{
-    const response=await fetch('/api/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data})});
+    await window.opsSaveState();
+    const response={ok:true,json:async()=>({ok:true})};
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.ok)throw new Error(result.error||'Data hasil sinkron tidak dapat disimpan ke database lokal.');
   };
@@ -2919,37 +2854,70 @@ queueMicrotask(installReferenceAttendancePrint);
    machine.  These exports may have a title row before the header and may put
    a leave reason in the time column, so a generic fixed-row parser loses data. */
 function installDailyAttendanceImporter(){
-  const input=$('#attendance .import input');if(!input)return;
+  const input=$('#attendanceImportFile');if(!input)return;
   input.accept='.xls,.xlsx,.csv';input.multiple=true;
+  if(!window.__opsAttendanceArchiveSummary){
+    window.__opsAttendanceArchiveSummary=true;
+    const summary=document.createElement('p');summary.id='attendanceArchiveSummary';summary.className='attendance-archive-summary';summary.setAttribute('aria-live','polite');
+    $('#attendance .section-title')?.after(summary);
+    const update=()=>{const rows=data.attendance||[],periods=new Set(rows.map(row=>window.opsDataIntegrity.dateKey(row[1]).slice(0,7)).filter(Boolean));summary.textContent=`Arsip: ${rows.length} absensi dalam ${periods.size} periode. Filter bulan hanya membatasi tampilan.`;};
+    const baseRender=render;render=(...args)=>{const value=baseRender(...args);update();return value;};update();
+  }
   const months={jan:0,feb:1,mar:2,apr:3,mei:4,jun:5,jul:6,agu:7,sep:8,okt:9,nov:10,des:11};
   const compact=value=>String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  const isoDate=value=>{
-    if(value instanceof Date&&!Number.isNaN(value.getTime()))return value.toISOString().slice(0,10);
-    const raw=String(value??'').trim(),iso=raw.match(/^(20\d{2})[-\/]([01]?\d)[-\/]([0-3]?\d)$/),local=raw.match(/^([0-3]?\d)[\/-]([01]?\d)[\/-](20\d{2})$/),words=raw.match(/^([0-3]?\d)\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)[a-z]*\s+(20\d{2})$/i);
-    if(iso)return `${iso[1]}-${iso[2].padStart(2,'0')}-${iso[3].padStart(2,'0')}`;
-    if(local)return `${local[3]}-${local[2].padStart(2,'0')}-${local[1].padStart(2,'0')}`;
-    if(words)return `${words[3]}-${String(months[words[2].toLowerCase().slice(0,3)]+1).padStart(2,'0')}-${words[1].padStart(2,'0')}`;
-    const parsed=new Date(raw);return Number.isNaN(parsed.getTime())?'':`${parsed.getFullYear()}-${String(parsed.getMonth()+1).padStart(2,'0')}-${String(parsed.getDate()).padStart(2,'0')}`;
-  };
+  const isoDate=value=>window.opsDataIntegrity.dateKey(value);
   const displayDate=value=>{const date=isoDate(value);return date?human(date):'';};
-  const time=value=>{const match=String(value??'').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return match?`${match[1].padStart(2,'0')}:${match[2]}:${match[3]||'00'}`:'';};
-  const ensureXlsx=()=>window.XLSX?Promise.resolve(window.XLSX):new Promise((resolve,reject)=>{const old=document.querySelector('script[data-ops-xlsx-loader]');if(old){old.addEventListener('load',()=>window.XLSX?resolve(window.XLSX):reject(new Error('Pustaka Excel tidak tersedia.')), {once:true});old.addEventListener('error',()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.')),{once:true});return;}const script=document.createElement('script');script.dataset.opsXlsxLoader='1';script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';script.onload=()=>window.XLSX?resolve(window.XLSX):reject(new Error('Pustaka Excel tidak tersedia.'));script.onerror=()=>reject(new Error('Pustaka Excel tidak dapat dimuat. Periksa koneksi internet.'));document.head.append(script);});
+  const time=value=>{if(value instanceof Date)return [value.getHours(),value.getMinutes(),value.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');if(typeof value==='number'&&value>=0&&value<1){const seconds=Math.round(value*86400)%86400;return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');}const match=String(value??'').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return match?`${match[1].padStart(2,'0')}:${match[2]}:${match[3]||'00'}`:'';};
+  const ensureXlsx=()=>window.opsEnsureXlsx();
   const parseFile=async(file,XLSX)=>{
+    if(file.size>10*1024*1024)throw new Error(`${file.name}: batas ukuran 10 MB per file.`);
     const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true,raw:false});const output=[];
     book.SheetNames.forEach(sheetName=>{
-      const rows=XLSX.utils.sheet_to_json(book.Sheets[sheetName],{header:1,defval:'',raw:false});
+      const rows=XLSX.utils.sheet_to_json(book.Sheets[sheetName],{header:1,defval:'',raw:true});
       const headerIndex=rows.findIndex(row=>row.some(cell=>['recorddate','tanggal','date'].includes(compact(cell)))&&row.some(cell=>['firstname','nama','name'].includes(compact(cell))));
       if(headerIndex<0)return;
-      const header=rows[headerIndex].map(compact),indexOf=(...keys)=>header.findIndex(cell=>keys.includes(cell));const nameIndex=indexOf('firstname','nama','name'),dateIndex=indexOf('recorddate','tanggal','date'),inIndex=indexOf('earliesttime','jammulai','jammasuk','masuk','timein'),outIndex=indexOf('latesttime','jampulang','pulang','timeout');
+      const header=rows[headerIndex].map(compact),indexOf=(...keys)=>header.findIndex(cell=>keys.includes(cell));const nameIndex=indexOf('firstname','nama','name','employeename'),lastNameIndex=indexOf('lastname','namabelakang'),dateIndex=indexOf('recorddate','tanggal','date'),inIndex=indexOf('earliesttime','jammulai','jammasuk','masuk','timein'),outIndex=indexOf('latesttime','jampulang','pulang','timeout');
       if(nameIndex<0||dateIndex<0)return;
-      rows.slice(headerIndex+1).forEach(row=>{const name=String(row[nameIndex]??'').trim(),date=isoDate(row[dateIndex]);if(!name||!date)return;const rawIn=String(row[inIndex]??'').trim(),rawOut=String(row[outIndex]??'').trim(),leave=/\b(izin|cuti|sakit|dinas)\b/i.test(`${rawIn} ${rawOut}`),reason=leave?(rawIn||rawOut).replace(/\s+/g,' ').trim():'';const inTime=time(rawIn),outTime=time(rawOut),status=leave?'Izin':inTime||outTime?(inTime.slice(0,5)>'08:15'?'Terlambat':'Hadir'):'Tidak hadir';output.push({record:[name,displayDate(date),leave?reason:inTime,leave?reason:outTime,status],date,leave,reason});});
+      rows.slice(headerIndex+1).forEach(row=>{const name=[row[nameIndex],lastNameIndex<0?'':row[lastNameIndex]].map(value=>String(value??'').trim()).filter(Boolean).join(' '),date=isoDate(row[dateIndex]);if(!name||!date)return;const rawIn=String(row[inIndex]??'').trim(),rawOut=String(row[outIndex]??'').trim(),leave=/\b(izin|cuti|sakit|dinas)\b/i.test(`${rawIn} ${rawOut}`),reason=leave?(rawIn||rawOut).replace(/\s+/g,' ').trim():'';const inTime=time(row[inIndex]),outTime=time(row[outIndex]),status=leave?'Izin':inTime||outTime?(inTime.slice(0,5)>'08:15'?'Terlambat':'Hadir'):'Tidak hadir';output.push({record:[name,displayDate(date),leave?reason:inTime,leave?reason:outTime,status],date,leave,reason});});
     });
     if(!output.length)throw new Error(`${file.name}: header Daily Attendance atau baris data tidak ditemukan.`);return output;
   };
-  input.onchange=async event=>{const files=[...event.target.files];if(!files.length)return;try{const XLSX=await ensureXlsx(),sets=await Promise.all(files.map(file=>parseFile(file,XLSX))),imported=sets.flat(),key=row=>`${String(row[0]||'').trim().toLowerCase()}|${isoDate(row[1])}`,incoming=new Map(imported.map(item=>[key(item.record),item.record])),kept=data.attendance.filter(row=>!incoming.has(key(row))),markers=(()=>{try{return JSON.parse(localStorage.getItem('ops-attendance-day-markers')||'{}')}catch{return{}}})();
-      imported.filter(item=>item.leave).forEach(item=>{const name=item.record[0],date=item.date;markers[date]={kind:'leave',reason:item.reason||'Izin',inText:item.reason||'IZIN',outText:item.reason||'IZIN',source:'daily-attendance-import',employee:name};});
-      localStorage.setItem('ops-attendance-day-markers',JSON.stringify(markers));data.attendance=[...kept,...incoming.values()].sort((a,b)=>isoDate(b[1]).localeCompare(isoDate(a[1]))||String(a[0]).localeCompare(String(b[0])));persist();render();toast(`${incoming.size} baris Daily Attendance dari ${files.length} file berhasil diimpor.`);
-    }catch(error){toast(`Gagal impor Absensi: ${error.message||'format file tidak didukung.'}`);}finally{event.target.value='';}};
+  const importFiles=async event=>{
+    const control=event.target,files=[...control.files];if(!files.length)return;
+    if(window.__opsAttendanceImportBusy){toast('Tunggu impor absensi sebelumnya selesai.');return;}
+    window.__opsAttendanceImportBusy=true;control.disabled=true;
+    const label=$('#attendanceImportButton');
+    try{
+      if(files.length>30)throw new Error('Pilih maksimal 30 file per impor.');
+      if(files.some(file=>!/[.](csv|xls|xlsx)$/i.test(file.name)))throw new Error('Impor absensi memerlukan CSV, XLS atau XLSX. PDF dan gambar tidak dibaca sebagai tabel absensi.');
+      await window.opsDatabaseReady;
+      const XLSX=await ensureXlsx(),imported=[];
+      for(const [index,file] of files.entries()){
+        if(label)label.firstChild.textContent=`Membaca ${index+1}/${files.length} file...`;
+        imported.push(...await parseFile(file,XLSX));
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      const previous=data.attendance,merged=window.opsDataIntegrity.mergeAttendance(previous,imported.map(item=>item.record));
+      data.attendance=merged.sort((a,b)=>isoDate(b[1]).localeCompare(isoDate(a[1]))||String(a[0]).localeCompare(String(b[0])));
+      persist();render();
+      await window.opsSaveState?.();
+      const latest=imported.map(item=>item.date).sort().at(-1);
+      if(latest){
+        const [year,month]=latest.split('-'),yearSelect=$('#attendance [data-period-year="attendance"]'),monthSelect=$('#attendance [data-period-month="attendance"]');
+        if(yearSelect){if(![...yearSelect.options].some(option=>option.value===year))yearSelect.add(new Option(year,year));yearSelect.value=year;}
+        if(monthSelect){monthSelect.value=String(Number(month)-1);monthSelect.dispatchEvent(new Event('change',{bubbles:true}));}
+      }
+      toast(`${imported.length} baris dari ${files.length} file diproses. Total ${data.attendance.length} absensi; arsip sebelumnya dipertahankan.`);
+    }catch(error){toast(`Gagal impor Absensi: ${error.message||'format file tidak didukung.'}`);}
+    finally{control.value='';control.disabled=false;window.__opsAttendanceImportBusy=false;if(label)label.firstChild.textContent='Impor Absensi';}
+  };
+  input.onchange=importFiles;
+  // Capture replaces the generic metadata-only upload listener for this module.
+  const extra=$('#universalUploadAttendance');
+  if(extra&&!extra.dataset.attendanceReader){
+    extra.accept='.csv,.xls,.xlsx';extra.multiple=true;extra.dataset.attendanceReader='1';
+    extra.addEventListener('change',event=>{event.stopImmediatePropagation();importFiles(event);},true);
+  }
 }
 queueMicrotask(installDailyAttendanceImporter);
 
@@ -3100,7 +3068,8 @@ window.addEventListener('click',async event=>{
     document.head.append(script);
   });
   const saveFallback=async()=>{
-    const response=await fetch('/api/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data})});
+    await window.opsSaveState();
+    const response={ok:true,json:async()=>({ok:true})};
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.ok)throw new Error(result.error||'Data hasil sinkron tidak dapat disimpan ke database lokal.');
   };
@@ -3110,7 +3079,7 @@ window.addEventListener('click',async event=>{
     try{
       const result=await request('/api/temperature/sync',{method:'POST',body:'{}'});
       const state=await request('/api/state');
-      hydrating=true;Object.assign(data,state.data||{});normalizeStoredCalendarLabels();hydrating=false;render();
+      hydrating=true;Object.assign(data,state.data||{});baseline=snapshot();lastSaved="";normalizeStoredCalendarLabels();hydrating=false;render();
       window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
       setStatus(`${result.rows||0} data suhu ditarik dan tersimpan aman di database.${result.partial?' Sebagian sumber perlu diperiksa.':''}`);
       toast(result.partial?'Sinkronisasi sebagian selesai.':'Data suhu berhasil ditarik dari spreadsheet.');

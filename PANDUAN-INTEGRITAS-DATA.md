@@ -1,0 +1,82 @@
+# Impor dan penyimpanan data (r60)
+
+Impor Absensi dan Unggah File pada halaman Absensi menerima CSV, XLS, XLSX.
+Semua lembar di setiap workbook diproses. Nama depan dan belakang digabung,
+tanggal dinormalisasi, detik jam serta alasan izin dipertahankan. Impor berikutnya
+digabung dengan arsip. Unggahan ulang nama/tanggal yang sama tidak menggandakan
+baris; jam masuk paling awal dan jam pulang paling akhir dipertahankan.
+Untuk koreksi jam lama yang salah, gunakan Edit, bukan impor ulang.
+
+Satu batch gagal dibaca tidak mengubah data. Pemrosesan dibatasi 30 file,
+10 MB per file, dilakukan bergantian agar penggunaan memori lebih terkendali.
+Pesan berhasil muncul setelah server mengonfirmasi penyimpanan. Jika jaringan
+gagal saat menyimpan, perubahan tetap di memori/cache browser dan pesan gagal
+ditampilkan; jangan tutup tab sebelum mencoba penyimpanan kembali.
+
+Unggah File pada modul lain menyimpan berkas asli di server (maksimal 5 MB per
+file), dengan daftar Lampiran tersimpan yang dapat dibuka dan diunduh kembali.
+Menyimpan lampiran tidak otomatis mengekstrak tabel dari PDF/gambar. Metadata
+unggahan versi lama tidak dapat memulihkan berkas yang dahulu belum disimpan.
+
+## Arsip dan beberapa perangkat
+
+Browser mengirim perubahan dibandingkan snapshot terakhir, agar penyimpanan
+dari perangkat berbeda mempertahankan baris lain. Konflik pada perubahan baris
+yang sama ditolak dengan HTTP 409. Muat ulang lalu periksa data terbaru sebelum
+mengubah baris itu lagi. Klien lama tanpa snapshot masih kompatibel, namun
+sebaiknya semua perangkat memuat ulang setelah deploy untuk memakai perlindungan ini.
+
+Modul yang tidak disertakan tidak dikosongkan. Batas 10.000 baris per modul
+ditolak secara eksplisit, bukan dipotong diam-diam. Simpan state tidak lagi
+menghapus lampiran struk secara otomatis. Cadangan 20 state sebelumnya disimpan
+di `data/state-backups/`, dan lampiran di `data/attachments/`. Pada CasaOS, host
+directory-nya `casaos/data/`. Cadangkan folder ini bersama dump MySQL dan `.env`.
+Cadangan memuat data internal; jangan commit atau bagikan ke GitHub.
+
+Data yang hilang sebelum pembaruan hanya dapat dipulihkan dari backup,
+perangkat yang masih menyimpan cache, atau file sumber; r60 tidak otomatis
+menciptakan kembali data yang telah tertimpa.
+
+## Deploy di CasaOS
+
+SSH dari sesi pengembangan harus memiliki kredensial yang valid. Jika akses SSH
+tidak tersedia, jalankan langkah berikut di Terminal CasaOS:
+
+```bash
+cd /DATA/AppData/ops-report-source
+git status --short
+```
+
+Jika ada perubahan file source, periksa `git diff` terlebih dahulu. Jangan
+menggunakan `reset --hard`. Setelah source bersih, ambil script dari branch main:
+
+```bash
+git fetch origin main
+git show origin/main:casaos/deploy-safe.sh > /tmp/ops-report-deploy-safe.sh
+bash /tmp/ops-report-deploy-safe.sh
+```
+
+Script menyimpan state, dump MySQL, `.env`, dan berkas aplikasi sebelum pull.
+Hanya container OPS Report dibangun ulang. Volume database tetap digunakan.
+Setelah server hidup, jumlah baris sebelum/sesudah dibandingkan.
+Selesaikan penyuntingan pada perangkat lain selama proses deploy.
+
+Setelah sukses, muat ulang website (Ctrl+Shift+R), impor dua file berbeda secara
+bergantian, periksa keduanya pada filter bulan masing-masing, lalu muat ulang.
+Filter bulan hanya menampilkan periode terpilih; arsip bulan lain tetap tersimpan.
+
+## Pengujian lokal
+
+Node 22+ dan Chrome diperlukan. `tests/data-integrity.cjs` memakai database
+sementara, file CSV/XLSX sintetis, dan parser SheetJS asli. Unduh parser pengujian
+ke file sementara `ops-test-xlsx.js` sebelum menjalankannya:
+
+```powershell
+Invoke-WebRequest 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js' -OutFile (Join-Path $env:TEMP 'ops-test-xlsx.js')
+node tests/data-integrity.cjs
+node tests/regression-suite.cjs
+node tests/temperature-print.cjs
+```
+
+Suite ini tidak memanggil spreadsheet produksi maupun FreeLLMAPI produksi.
+Koneksi Google, MySQL CasaOS, dan model AI perlu diverifikasi pada host setelah deploy.

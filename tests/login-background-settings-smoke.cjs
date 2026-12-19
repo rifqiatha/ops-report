@@ -8,6 +8,7 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   const browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const context = await browser.newContext();
   const page = await context.newPage();
+  await page.addInitScript(()=>{if(!sessionStorage.opsLoginTestStarted){localStorage.setItem('ops-report-local-login-paused','1');sessionStorage.opsLoginTestStarted='1';}});
   const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
   assert.equal(await page.locator('#login #loginBackgroundFiles').count(), 0, 'upload background must not exist inside the login page');
   assert.equal(await page.locator('#loginBackgroundManager').isVisible(), false, 'Settings-only background controls must stay hidden before login');

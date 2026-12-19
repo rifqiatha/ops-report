@@ -11,14 +11,14 @@ const browserPath = process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(url, {waitUntil:'domcontentloaded'});
   if (await page.locator('#login').isVisible()) { await page.locator('#password').fill('admin123'); await page.locator('#loginBtn').click(); }
-  await page.evaluate(() => show('work'));
+  await page.evaluate(async() => {await window.opsDatabaseReady;show('work');});
   await page.waitForSelector('#workFilterCategory');
   await page.selectOption('#workFilterCategory','IP-PBX');
-  await page.waitForTimeout(500);
+  await page.waitForFunction(()=>[...document.querySelectorAll('#workRows tr')].every(row=>row.textContent.includes('IP-PBX')||row.textContent.includes('Tidak ada laporan')));
   const rows = await page.locator('#workRows tr').allTextContents();
-  assert(rows.length > 0 && rows.every(row => row.includes('IP-PBX') || row.includes('Tidak ada laporan')),'work category filter');
+  assert(rows.length > 0 && rows.every(row => row.includes('IP-PBX') || row.includes('Tidak ada laporan')),`work category filter: ${JSON.stringify(rows)}`);
   await page.fill('#workFilterSearch','tidak-ada-laporan-test');
-  await page.waitForTimeout(500);
+  await page.waitForFunction(()=>document.querySelector('#workRows')?.textContent.includes('Tidak ada laporan'));
   assert((await page.locator('#workRows').innerText()).includes('Tidak ada laporan'),'work empty filter');
   await page.fill('#workFilterSearch','');
   await page.selectOption('#workFilterCategory','');

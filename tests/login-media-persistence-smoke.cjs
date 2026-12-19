@@ -16,6 +16,7 @@ const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await page.locator('#loginBtn').click();
   }
   await page.waitForFunction(() => document.documentElement.classList.contains('ops-ui-ready'));
+  await page.evaluate(async()=>{await window.opsDatabaseReady;});
   await page.locator('[data-page=settings]').click();
   await page.locator('#loginBackgroundFiles').setInputFiles([
     { name: 'satu.png', mimeType: 'image/png', buffer: pixel },
@@ -27,7 +28,7 @@ const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
   await page.waitForFunction(() => {
     const scene = document.querySelector('.login-scene');
     const layer = document.querySelector('.login-scene-media');
-    return scene?.classList.contains('has-custom-background') && layer?.style.backgroundImage.startsWith('url(');
+    return scene?.classList.contains('has-custom-background') && layer?.complete && layer?.naturalWidth > 0 && layer?.src.includes('/api/login-media/');
   });
   await page.locator('#password').fill('admin123');
   await page.locator('#loginBtn').click();
