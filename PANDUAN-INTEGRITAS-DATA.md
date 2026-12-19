@@ -1,4 +1,25 @@
-# Impor, penarikan spreadsheet dan penyimpanan data (r61)
+# Tampilan, penarikan spreadsheet dan penyimpanan data (r62)
+
+## Login dan susunan tindakan halaman
+
+HTML awal sekarang memakai form login yang sama dengan aplikasi aktif. Akun
+diisi setelah inisialisasi; password tidak diisi otomatis pada HTML. Logout
+menghapus sesi dan password serta menampilkan form yang sudah siap tanpa
+memuat ulang halaman. Pilihan logout tetap dihormati ketika tab dimuat ulang.
+Media background yang diunggah tetap digunakan, dan tombol AI disembunyikan
+selama tampilan login aktif.
+
+Tindakan halaman dikelompokkan dalam satu area dengan ukuran, jarak, dan
+perataan yang konsisten. Tombol penambahan, unggah, dan penghapusan mempertahankan
+handler serta data masing-masing. Tata letak menyesuaikan lebar layar; notifikasi
+ditampilkan di atas tombol AI agar tidak saling menutupi. Pengaturan presentasi
+bersama berada di `dist/auth-workspace.css` dan `dist/workspace-layout.js`.
+
+Uji `tests/logout-layout.cjs` mencakup HTML sebelum JavaScript dimuat, logout,
+login kembali, serta posisi tombol di delapan modul pada tiga lebar layar.
+Uji ini otomatis dijalankan oleh `tests/regression-suite.cjs`.
+
+## Penarikan dan arsip
 
 Tombol tarik Suhu Server dan Laporan Pekerjaan sekarang melewati alur backend
 yang sama: simpan perubahan tertunda, tarik sumber, baca arsip server terbaru,

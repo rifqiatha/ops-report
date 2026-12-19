@@ -1812,7 +1812,7 @@ function installLoginExperience(){
      ketika peran Super Admin mulai digunakan. */
   if(!users.some(user=>user.role==='Super Admin')){const owner=users.find(user=>user.role==='Administrator')||users[0];if(owner){owner.role='Super Admin';owner.position=owner.position||'Super Admin';saveUsers();}}
   const login=$('#login'),app=$('#app');if(!login||!app)return;
-  login.innerHTML=`<div class="login-scene" aria-hidden="true"><div class="scene-glow glow-one"></div><div class="scene-glow glow-two"></div><div class="scene-sun"></div><div class="scene-horizon"></div><div class="scene-grid"></div><div class="scene-copy"><span>OPS / 2026</span><b>CONTROL<br>ROOM</b><small>Operational intelligence for every shift.</small></div></div><section class="login-card"><div class="login-card-top"><div class="brand-mark">OR</div><span class="login-status"><i></i>Sistem aktif</span></div><p class="login-kicker">BANGUN TJIPTA · INTERNAL ACCESS</p><h1>Masuk ke<br><em>ruang kendali.</em></h1><p class="login-lead">Pilih akun Anda untuk melanjutkan ke laporan operasional, pemeriksaan suhu, dan dokumen harian.</p><input id="email" type="hidden"><label class="login-field">Akun pengguna<select id="loginUser" autocomplete="username"></select></label><label class="login-field">Kata sandi<div class="password-control"><input id="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi"><button type="button" id="toggleLoginPassword" aria-label="Tampilkan kata sandi">◉</button></div></label><button id="loginBtn" class="primary wide">Masuk ke OPS Report <span>↗</span></button><p id="loginMessage" class="login-message">Akun pengguna dapat dikelola pada menu Pengaturan setelah masuk.</p><div class="login-footer"><span>PRIVATE WORKSPACE</span><span>v2.0</span></div></section>`;
+  if(!login.querySelector('#loginUser'))login.innerHTML=`<div class="login-scene" aria-hidden="true"><div class="scene-glow glow-one"></div><div class="scene-glow glow-two"></div><div class="scene-sun"></div><div class="scene-horizon"></div><div class="scene-grid"></div><div class="scene-copy"><span>OPS / 2026</span><b>CONTROL<br>ROOM</b><small>Operational intelligence for every shift.</small></div></div><section class="login-card"><div class="login-card-top"><div class="brand-mark">OR</div><span class="login-status"><i></i>Sistem aktif</span></div><p class="login-kicker">BANGUN TJIPTA · INTERNAL ACCESS</p><h1>Masuk ke<br><em>ruang kendali.</em></h1><p class="login-lead">Pilih akun Anda untuk melanjutkan ke laporan operasional, pemeriksaan suhu, dan dokumen harian.</p><input id="email" type="hidden"><label class="login-field">Akun pengguna<select id="loginUser" autocomplete="username"></select></label><label class="login-field">Kata sandi<div class="password-control"><input id="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi"><button type="button" id="toggleLoginPassword" aria-label="Tampilkan kata sandi">◉</button></div></label><button id="loginBtn" class="primary wide">Masuk ke OPS Report <span>↗</span></button><p id="loginMessage" class="login-message">Akun pengguna dapat dikelola pada menu Pengaturan setelah masuk.</p><div class="login-footer"><span>PRIVATE WORKSPACE</span><span>v2.0</span></div></section>`;
   /* Slideshow latar bersifat lokal untuk browser ini; tidak menyentuh data OPS. */
   const legacyBackgroundKey='ops-report-login-background',slideshowKey='ops-report-login-background-slides',scene=login.querySelector('.login-scene'),card=login.querySelector('.login-card');
   let temporaryBackgroundUrls=[],slides=[],slideIndex=0,slideshowTimer=0;
@@ -1877,12 +1877,25 @@ function installLoginExperience(){
   $('#toggleLoginPassword').onclick=()=>{const input=$('#password');input.type=input.type==='password'?'text':'password';};
   $('#loginBtn').onclick=()=>{const selected=users.find(user=>user.id===$('#loginUser').value),message=$('#loginMessage');if(!selected||$('#password').value!==selected.password){message.textContent='Kata sandi tidak sesuai. Periksa kembali akun yang dipilih.';message.classList.add('error');return;}const session=JSON.stringify({username:selected.username});sessionStorage.setItem('opsAuth',session);localStorage.setItem('ops-report-session',session);login.classList.add('hidden');app.classList.remove('hidden');setChrome();toast(`Selamat datang, ${selected.name}.`);};
   $('#password').addEventListener('keydown',event=>{if(event.key==='Enter')$('#loginBtn').click()});
-  $('#logout').onclick=()=>{sessionStorage.removeItem('opsAuth');localStorage.removeItem('ops-report-session');location.reload();};
+  $('#logout').onclick=()=>{
+    persist();window.dispatchEvent(new Event('ops:database-flush'));
+    localStorage.setItem('ops-report-local-login-paused','1');
+    sessionStorage.removeItem('opsAuth');localStorage.removeItem('ops-report-session');
+    document.documentElement.classList.remove('ops-session-restored');
+    document.body.classList.remove('ops-sidebar-open','document-editor-mode','document-focus');
+    app.classList.add('hidden');login.classList.remove('hidden');
+    document.querySelectorAll('.modal,.internet-modal').forEach(node=>node.classList.add('hidden'));
+    document.querySelectorAll('.ai-overlay.open').forEach(node=>node.classList.remove('open'));
+    const password=$('#password');password.value='';password.type='password';
+    const message=$('#loginMessage');message.textContent='Anda sudah keluar. Pilih akun dan masukkan kata sandi untuk masuk kembali.';message.classList.remove('error');
+    window.dispatchEvent(new Event('ops:logout'));window.scrollTo(0,0);password.focus({preventScroll:true});
+  };
   $('#loginUserForm')?.addEventListener('submit',event=>{event.preventDefault();const id=$('#loginUserId').value,username=$('#managedUsername').value.trim().toLowerCase(),name=$('#managedName').value.trim(),position=$('#managedPosition').value.trim(),password=$('#managedPassword').value,role=$('#managedRole').value,currentRecord=users.find(user=>user.id===id);if(!username||!name||!position||password.length<8)return toast('Lengkapi pengguna, jabatan, dan gunakan kata sandi minimal 8 karakter.');if(users.some(user=>user.username===username&&user.id!==id))return toast('Nama pengguna sudah digunakan.');if(role==='Super Admin'&&activeUser()?.role!=='Super Admin')return toast('Hanya Super Admin yang dapat menetapkan peran Super Admin.');const record={id:id||`user-${Date.now()}`,username,name,position,password,role};users=id?users.map(user=>user.id===id?record:user):[...users,record];saveUsers();if(currentRecord&&getSession()?.username===currentRecord.username&&currentRecord.username!==username){const session=JSON.stringify({username});localStorage.setItem('ops-report-session',session);sessionStorage.setItem('opsAuth',session);}refresh();resetForm();toast(id?'Pengguna diperbarui.':'Pengguna ditambahkan.');});
   $('#cancelLoginUser')?.addEventListener('click',resetForm);
   $('#loginUserRows')?.addEventListener('click',event=>{const editButton=event.target.closest('[data-edit-login-user]'),deleteButton=event.target.closest('[data-delete-login-user]');if(editButton){const user=users.find(item=>item.id===editButton.dataset.editLoginUser);if(!user)return;$('#loginUserId').value=user.id;$('#managedUsername').value=user.username;$('#managedName').value=user.name;$('#managedPosition').value=user.position||'';$('#managedPassword').value=user.password;$('#managedRole').value=user.role;$('#saveLoginUser').textContent='Simpan perubahan';$('#cancelLoginUser').classList.remove('hidden');return;}if(deleteButton){const id=deleteButton.dataset.deleteLoginUser;if(users.length===1)return toast('Minimal satu pengguna harus tersedia.');const user=users.find(item=>item.id===id);if(!user||user.role==='Super Admin'||!confirm(`Hapus pengguna ${user.name}?`))return toast(user?.role==='Super Admin'?'Super Admin tidak dapat dihapus dari menu ini.':'');users=users.filter(item=>item.id!==id);saveUsers();if(getSession()?.username===user.username){sessionStorage.removeItem('opsAuth');localStorage.removeItem('ops-report-session');}refresh();toast('Pengguna dihapus.');}});
   window.addEventListener('ops:session-restored',()=>{refresh();setChrome();});
   refresh();
+  $('#loginBtn').disabled=false;login.dataset.loginReady='true';
   if(getSession()){login.classList.add('hidden');app.classList.remove('hidden');setChrome();}else{login.classList.remove('hidden');app.classList.add('hidden');}
 }
 queueMicrotask(installLoginExperience);
@@ -2905,7 +2918,8 @@ queueMicrotask(installDailyAttendanceImporter);
 
 // Seluruh peningkatan UI telah dipasang. Penanda ini dilepas pada frame
 // berikutnya agar halaman dasar lama tidak sempat terlihat setelah reload.
-requestAnimationFrame(()=>document.documentElement.classList.add('ops-ui-ready'));
+// The shared layout marks the UI ready after all page actions are grouped.
+window.__opsAppInitialized=true;
 
 // Dokumen formal bulanan berisi banyak halaman dan tabel yang mahal untuk
 // dirender. Dashboard tidak perlu membuatnya; siapkan tepat saat menu bulanan
