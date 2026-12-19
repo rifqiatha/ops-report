@@ -75,6 +75,11 @@ bash /tmp/ops-report-deploy-safe.sh
 ```
 
 Script menyimpan state, dump MySQL, `.env`, dan berkas aplikasi sebelum pull.
+Jika kredensial MySQL tidak ada di `.env` root (misalnya instalasi awal memakai
+env file CasaOS lain), script mengambil nilai yang sudah digunakan container
+MySQL/OPS Report untuk proses deployment. Nilai tersebut tidak dicetak, tidak
+ditulis ke GitHub, dan kedua file `.env` tetap dipertahankan. Script menolak
+container dari project lain atau perubahan alamat/driver database.
 Hanya container OPS Report dibangun ulang. Volume database tetap digunakan.
 Setelah server hidup, jumlah baris sebelum/sesudah dibandingkan.
 Selesaikan penyuntingan pada perangkat lain selama proses deploy.

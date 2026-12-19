@@ -7,6 +7,45 @@ git diff --quiet && git diff --cached --quiet || {
   exit 1
 }
 test -f .env
+# CasaOS may have created the containers from another env file. The running
+# installation supplies its existing database credentials for this process;
+# do not generate replacements or overwrite either env file.
+if [ "${OPS_DEPLOY_MYSQL_ENV_READY:-}" != 1 ]; then
+  python3 - "$0" <<'PY_RUNTIME'
+import json, os, pathlib, subprocess, sys
+names = ['ops-report-mysql-1', 'ops-report-ops-report-1']
+try:
+    containers = json.loads(subprocess.check_output(['docker', 'inspect', *names], stderr=subprocess.PIPE))
+except (subprocess.CalledProcessError, FileNotFoundError, json.JSONDecodeError):
+    raise SystemExit('Tidak dapat membaca konfigurasi container OPS Report/MySQL yang sudah ada. Deploy dihentikan; tidak ada password yang diganti.')
+by_service = {}
+for container in containers:
+    config = container.get('Config') or {}
+    labels = config.get('Labels') or {}
+    if labels.get('com.docker.compose.project') != 'ops-report':
+        raise SystemExit('Container tidak berasal dari project ops-report. Deploy dihentikan.')
+    by_service[labels.get('com.docker.compose.service')] = dict(value.split('=', 1) for value in config.get('Env', []) if '=' in value)
+mysql = by_service.get('mysql', {})
+app = by_service.get('ops-report', {})
+if app.get('OPS_DB_DRIVER') != 'mysql':
+    raise SystemExit('Aplikasi yang ada tidak memakai driver MySQL. Deploy dihentikan agar penyimpanan tidak berubah.')
+values = {
+    'MYSQL_ROOT_PASSWORD': mysql.get('MYSQL_ROOT_PASSWORD'),
+    'MYSQL_USER': app.get('OPS_MYSQL_USER') or mysql.get('MYSQL_USER'),
+    'MYSQL_PASSWORD': app.get('OPS_MYSQL_PASSWORD') or mysql.get('MYSQL_PASSWORD'),
+    'MYSQL_DATABASE': app.get('OPS_MYSQL_DATABASE') or mysql.get('MYSQL_DATABASE') or 'ops_report',
+}
+missing = [key for key, value in values.items() if not value]
+if missing:
+    raise SystemExit('Konfigurasi container belum lengkap: ' + ', '.join(missing) + '. Deploy dihentikan; jangan membuat password pengganti.')
+if app.get('OPS_MYSQL_HOST', '127.0.0.1') != '127.0.0.1' or app.get('OPS_MYSQL_PORT', '3307') != '3307':
+    raise SystemExit('Alamat MySQL instalasi berbeda dari compose.yaml. Periksa konfigurasi sebelum deploy.')
+environment = dict(os.environ, **values, OPS_DEPLOY_MYSQL_ENV_READY='1')
+print('Memakai konfigurasi MySQL container yang sudah ada; nilai rahasia tidak ditampilkan.', flush=True)
+os.execve('/bin/bash', ['bash', str(pathlib.Path(sys.argv[1]).resolve())], environment)
+PY_RUNTIME
+  exit $?
+fi
 umask 077
 backup_dir="/DATA/AppData/ops-report-backups/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup_dir"
