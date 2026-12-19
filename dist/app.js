@@ -1165,6 +1165,61 @@ function parseOvertimeNotes(raw){
 }
 const readOvertimeNotes=()=>parseOvertimeNotes(localStorage.getItem(overtimeNotesKey));
 
+function installOvertimeNoteRecovery(refresh){
+  const controls=$('#overtimeReport .overtime-controls');
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='outline';
+  button.id='otRecoverNotes';
+  button.textContent='Pulihkan keterangan';
+  const input=document.createElement('input');
+  input.type='file';
+  input.accept='.json,application/json';
+  input.hidden=true;
+  controls.append(button,input);
+
+  let target='';
+  button.onclick=()=>{
+    target=$('#otEmployee').value;
+    if(!target)return toast('Pilih karyawan terlebih dahulu.');
+    input.click();
+  };
+  input.onchange=async()=>{
+    const file=input.files[0];
+    input.value='';
+    if(!file)return;
+    button.disabled=true;
+    try{
+      if(file.size>256*1024)throw new Error('Ukuran cadangan melebihi 256 KB.');
+      const backup=JSON.parse(await file.text());
+      if(backup?.format!=='ops-overtime-notes-v1'||typeof backup.employee!=='string'||!backup.employee.trim()||
+        !backup.notes||typeof backup.notes!=='object'||Array.isArray(backup.notes)){
+        throw new Error('Pilih berkas cadangan keterangan lembur yang valid.');
+      }
+      const entries=Object.entries(backup.notes);
+      if(entries.some(([date,note])=>window.opsDataIntegrity.dateKey(date)!==date||!date||typeof note!=='string')){
+        throw new Error('Ada tanggal atau keterangan yang tidak valid di cadangan.');
+      }
+      await window.opsDatabaseReady;
+      const dates=new Set(data.attendance.filter(row=>row[0]===target).map(row=>window.opsDataIntegrity.dateKey(row[1])));
+      const notes=readOvertimeNotes();
+      const missing=entries.filter(([date,note])=>dates.has(date)&&note.trim()&&!Object.hasOwn(notes,`${target}|${date}`));
+      if(!missing.length)return toast('Tidak ada keterangan baru yang cocok dengan absensi karyawan ini.');
+      const question=`Pulihkan ${missing.length} keterangan dari "${backup.employee}" untuk "${target}"? Entri yang sudah tersimpan tetap dipertahankan.`;
+      if(!window.confirm(question))return;
+      for(const [date,note] of missing)notes[`${target}|${date}`]=note;
+      localStorage.setItem(overtimeNotesKey,JSON.stringify(notes));
+      refresh();
+      await window.opsSaveState();
+      toast(`${missing.length} keterangan lembur dipulihkan dan tersimpan.`);
+    }catch(error){
+      toast(`Pemulihan keterangan: ${error.message}`);
+    }finally{
+      button.disabled=false;
+    }
+  };
+}
+
 function installOvertimeReport(){
   const section=$('#attendance');if(!section||$('#overtimeReport'))return;
   const style=document.createElement('style');style.id='ops-overtime-style';style.textContent='.overtime-report{margin-top:20px}.overtime-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-end;flex-wrap:wrap}.overtime-head h3{margin:0}.overtime-head p{margin:4px 0 0;color:#65758d}.overtime-controls{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.overtime-controls label{display:grid;gap:4px;font-size:12px;font-weight:700;color:#344766}.overtime-controls select{min-width:112px;padding:9px;border:1px solid #cbd7e9;border-radius:8px;background:#fff}.overtime-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:13px 0}.overtime-summary div{border:1px solid #dce5ef;background:#f8fbff;border-radius:9px;padding:10px}.overtime-summary small{display:block;color:#65758d}.overtime-summary b{font-size:18px}.overtime-report table{min-width:980px}.overtime-report .money{text-align:right;font-weight:700}.overtime-report .ot-note-wrap{display:flex;gap:6px;align-items:center}.overtime-report .ot-note{width:100%;min-width:140px;border:1px solid #cbd7e9;border-radius:6px;padding:7px 8px;color:#14213d;background:#fff;font:inherit}.overtime-report .ot-note:focus{outline:2px solid #9dc0ff;border-color:#3974e8}.overtime-report .ot-exclude{flex:0 0 auto;min-height:32px;padding:5px 8px!important;border:1px solid #f0aaaa!important;border-radius:7px!important;background:#fff!important;color:#b42318!important;font-size:11px;box-shadow:none!important}@media(max-width:650px){.overtime-summary{grid-template-columns:1fr}.overtime-controls{width:100%}}';document.head.append(style);
@@ -1205,6 +1260,7 @@ function installOvertimeReport(){
   const print=()=>{const list=records(),employee=$('#otEmployee').value,period=`${months[Number($('#otMonth').value)]} ${$('#otYear').value}`,work=list.reduce((sum,item)=>sum+item.worked,0),overtime=list.reduce((sum,item)=>sum+item.overtime,0),amount=list.reduce((sum,item)=>sum+item.amount,0),rows=list.map((item,index)=>`<tr><td>${index+1}</td><td>${index+1}</td><td>${item.date.toLocaleDateString('id-ID')}</td><td>${names[item.date.getDay()]}</td><td>${esc(item.row[2]||'—')}</td><td>${esc(item.row[3]||'—')}</td><td>${time(item.worked)}</td><td>${time(item.overtime)}</td><td>${item.holiday?'Rp150.000/hari':money(rate)}</td><td>${money(item.amount)}</td></tr>`).join('')||'<tr><td colspan="10">Tidak ada data absensi.</td></tr>';openPrintWindow(`Daftar Lembur ${employee}`,`<h1>Daftar Lembur Karyawan</h1><p><b>Nama:</b> ${esc(employee)}<br><b>Periode:</b> ${esc(period)}<br><b>Ketentuan:</b> Hari kerja dihitung setelah 8 jam; Sabtu/Minggu seluruh jam kerja dihitung lembur; tanggal merah ${money(150000)} per tanggal hadir.</p><table><thead><tr><th>No.</th><th>Kehadiran</th><th>Tanggal</th><th>Hari</th><th>Dari jam</th><th>S.D. jam</th><th>Jam kerja</th><th>Lembur</th><th>Tarif</th><th>Jumlah</th></tr></thead><tbody>${rows}<tr><td colspan="6" style="text-align:right"><b>TOTAL</b></td><td><b>${time(work)}</b></td><td><b>${time(overtime)}</b></td><td></td><td><b>${money(amount)}</b></td></tr></tbody></table><p style="margin-top:8mm"><b>Catatan:</b> Total sudah termasuk tarif jam kerja Sabtu/Minggu dan tarif tetap tanggal merah.</p>`)};
   ['otEmployee','otStart','otEnd'].forEach(id=>$('#'+id).addEventListener('change',renderOvertime));['otMonth','otYear'].forEach(id=>$('#'+id).addEventListener('change',()=>{const month=Number($('#otMonth').value),year=Number($('#otYear').value);$('#otStart').value=dateValue(new Date(year,month,16));$('#otEnd').value=dateValue(new Date(year,month+1,15));renderOvertime()}));$('#otPrint').onclick=print;
   new MutationObserver(()=>requestAnimationFrame(renderOvertime)).observe($('#attendanceRows'),{childList:true});
+  installOvertimeNoteRecovery(renderOvertime);
   renderOvertime();
 }
 queueMicrotask(installOvertimeReport);

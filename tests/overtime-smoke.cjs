@@ -84,12 +84,43 @@ async function run() {
     await selectPeriod();
     assert.equal(await note(browserKey).inputValue(), 'Keterangan lembur baru');
 
+    const beforeRecovery = await state();
+    const recovery = {
+      format: 'ops-overtime-notes-v1',
+      employee: 'QA Nama Lama',
+      notes: {
+        '2026-11-16': 'Jangan timpa catatan server',
+        '2026-11-21': 'Jangan pulihkan catatan yang sudah dihapus',
+        '2026-11-24': 'Keterangan hasil pemulihan',
+        '2026-11-25': 'Tidak ada absensi'
+      }
+    };
+    page.once('dialog', dialog => dialog.accept());
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.locator('#otRecoverNotes').click()
+    ]);
+    await fileChooser.setFiles({
+      name: 'cadangan-qa.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recovery))
+    });
+    await page.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('dipulihkan dan tersimpan'));
+    const afterRecovery = await state();
+    assert.deepEqual(afterRecovery.data, beforeRecovery.data);
+    assert.deepEqual(JSON.parse(afterRecovery.preferences[storageKey]), {
+      ...JSON.parse(beforeRecovery.preferences[storageKey]),
+      [employee + '|2026-11-24']: 'Keterangan hasil pemulihan'
+    });
+    await page.reload();
+    await selectPeriod();
+    assert.equal(await note(employee + '|2026-11-24').inputValue(), 'Keterangan hasil pemulihan');
+
     const [popup] = await Promise.all([page.waitForEvent('popup'), page.locator('#otPrint').click()]);
     const printed = await popup.locator('body').innerText();
     assert.match(printed, /24j 27m/);
     assert.match(printed, /8j 27m/);
     assert(printed.includes(serverNotes[serverKey]));
     assert.match(printed, /Keterangan lembur baru/);
+    assert.match(printed, /Keterangan hasil pemulihan/);
     await popup.close();
     await page.locator('.nav[data-page="employees"]').click();
     await page.locator(`[data-employee-open="${employee}"]`).click();
