@@ -1016,18 +1016,64 @@ function openReimbursementLetter(index,isNew=false){
   const entry=isNew?null:data.reimburse[index],code=entry?.[0]||`RB-${new Date().getFullYear()}-${String(data.reimburse.length+1).padStart(3,'0')}`,storage='ops-reimbursement-letter';
   const saved=read(storage)[code]||{},today=new Date().toISOString().slice(0,10);
   const doc={letterDate:today,city:'Jakarta',recipient:'Bapak Yuna Sukmana',requester:entry?.[2]||'Rifqi Muhammad Athallah',position:'Team Management Services',closing:'Demikian hal ini kami laporkan, mohon persetujuan Bapak. Terima kasih atas waktu dan perhatian Bapak.',signLabel:'Hormat Kami,',status:entry?.[5]||'Menunggu',items:[{name:entry?.[3]||'',quantity:'1 pcs',amount:String(entry?.[4]||'').replace(/[^\d]/g,'')}],...saved};
+  const summaryCount=/^(\d+)\s+item reimbursement$/i;
+  const isSummary=item=>summaryCount.test(String(item?.name||'').trim());
+  const amountOf=value=>Number(String(value??'').replace(/[^\d]/g,''))||0;
+  const accountTotal=amountOf(entry?.[4]);
+  const expectedCount=Number(String(entry?.[3]||'').trim().match(summaryCount)?.[1]||0);
+  const completeItems=items=>Array.isArray(items)&&items.length>0&&items.every(item=>item?.name?.trim()&&!isSummary(item));
+  let missingBreakdown=false;
+  if(expectedCount>1&&(!completeItems(doc.items)||doc.items.length!==expectedCount||doc.items.reduce((sum,item)=>sum+amountOf(item.amount),0)!==accountTotal)){
+    const archived=['ops-reimbursement-items','ops-reimbursement-final','ops-reimbursement-letter-v2']
+      .map(key=>read(key)[code]?.items)
+      .filter(Array.isArray)
+      .map(items=>items.map(item=>({
+        name:String(item?.name??item?.description??'').trim(),
+        quantity:String(item?.quantity??''),
+        amount:String(item?.amount??'')
+      })))
+      .find(items=>items.length===expectedCount&&completeItems(items)&&items.reduce((sum,item)=>sum+amountOf(item.amount),0)===accountTotal);
+    if(archived)doc.items=archived;
+    else if(!completeItems(doc.items)||doc.items.every(isSummary)){
+      missingBreakdown=true;
+      doc.items=Array.from({length:Math.min(expectedCount,20)},()=>({name:'',quantity:'',amount:''}));
+    }else missingBreakdown=true;
+  }
   if(!['Menunggu','Disetujui','Ditolak'].includes(doc.status))doc.status='Menunggu';
-  if(!doc.items.length)doc.items=[{name:'',quantity:'1 pcs',amount:''}];
+  if(!Array.isArray(doc.items)||!doc.items.length)doc.items=[{name:'',quantity:'1 pcs',amount:''}];
   $('#finalReimbursementModal')?.remove();
   const row=(item,n)=>`<tr><td>${n+1}</td><td><input data-rb-name value="${esc(item.name)}" placeholder="Nama barang / biaya"></td><td><input data-rb-quantity value="${esc(item.quantity)}" placeholder="Contoh: 4 pcs"></td><td><input data-rb-amount value="${esc(item.amount)}" inputmode="numeric" placeholder="Nominal"></td><td><button type="button" class="remove-item">Hapus</button></td></tr>`;
   document.body.insertAdjacentHTML('beforeend',`<div id="finalReimbursementModal" class="modal reimburse-doc-modal"><div class="modal-card"><button class="close" type="button">&times;</button><p class="eyebrow">SURAT PERMOHONAN REIMBURSEMENT</p><h3>${isNew?'Buat Pengajuan Reimbursement':esc(code)}</h3><div class="reimburse-doc-grid"><label>Tanggal surat<input type="date" id="rbLetterDate" value="${esc(doc.letterDate)}"></label><label>Kota surat<input id="rbCity" value="${esc(doc.city)}"></label><label>Kepada Yth.<input id="rbRecipient" value="${esc(doc.recipient)}"></label><label>Nama pemohon / penandatangan<input id="rbRequester" value="${esc(doc.requester)}"></label><label>Jabatan / unit kerja<input id="rbPosition" value="${esc(doc.position)}"></label><label>Status pengajuan<select id="rbStatus"><option ${doc.status==='Menunggu'?'selected':''}>Menunggu</option><option ${doc.status==='Disetujui'?'selected':''}>Disetujui</option><option ${doc.status==='Ditolak'?'selected':''}>Ditolak</option></select></label><label>Label tanda tangan<input id="rbSignLabel" value="${esc(doc.signLabel)}"></label><label class="full">Teks penutup<textarea id="rbClosing" rows="2">${esc(doc.closing)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian pengeluaran</b><small>Isi Nama, Jumlah, dan Harga sesuai bukti transaksi.</small></div><button type="button" class="outline" id="rbAdd">+ Tambah item</button></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Nama</th><th>Jumlah</th><th>Harga</th><th></th></tr></thead><tbody id="rbItems">${doc.items.map(row).join('')}</tbody></table></div></section><div class="reimburse-doc-actions"><button type="button" class="outline" id="rbSave">Simpan</button><button type="button" class="primary" id="rbPrint">Cetak surat</button></div></div></div>`);
   const modal=$('#finalReimbursementModal'),close=()=>modal.remove();modal.querySelector('.close').onclick=close;modal.onclick=e=>{if(e.target===modal)close()};
+  if(missingBreakdown){
+    const warning=document.createElement('p');
+    warning.className='doc-meta';
+    warning.textContent=`Rincian asli belum lengkap. Ringkasan tersimpan menunjukkan ${expectedCount} item dengan total ${money(accountTotal)}. Isi rincian sesuai bukti transaksi sebelum menyimpan atau mencetak.`;
+    modal.querySelector('.reimbursement-items-header').after(warning);
+  }
   const colorStorage='ops-reimbursement-table-colors',allColors=read(colorStorage),tableColors={header:'#d9e2f3',body:'#ffffff',total:'#e2f0d9',...(allColors[code]||{})};
   modal.querySelector('.reimburse-doc-grid').insertAdjacentHTML('beforeend',`<div class="full reimbursement-color-controls"><b>Warna tabel cetak</b><span><label>Kepala tabel<input type="color" id="rbHeaderColor" value="${esc(tableColors.header)}"></label><label>Isi tabel<input type="color" id="rbBodyColor" value="${esc(tableColors.body)}"></label><label>Total<input type="color" id="rbTotalColor" value="${esc(tableColors.total)}"></label></span></div>`);
   const colorControls=modal.querySelector('.reimbursement-color-controls');colorControls.style.cssText='display:grid;gap:8px;padding:12px;border:1px solid #d7e1ec;border-radius:10px;background:#f8fbff';colorControls.querySelector('span').style.cssText='display:flex;gap:16px;flex-wrap:wrap';colorControls.querySelectorAll('label').forEach(label=>label.style.cssText='display:flex;align-items:center;gap:7px;font-weight:600');
   const saveTableColors=()=>{const colors={header:$('#rbHeaderColor').value,body:$('#rbBodyColor').value,total:$('#rbTotalColor').value};const savedColors=read(colorStorage);savedColors[code]=colors;localStorage.setItem(colorStorage,JSON.stringify(savedColors));return colors};
   const collect=()=>({letterDate:$('#rbLetterDate').value,city:$('#rbCity').value.trim(),recipient:$('#rbRecipient').value.trim(),requester:$('#rbRequester').value.trim(),position:$('#rbPosition').value.trim(),status:$('#rbStatus').value,signLabel:$('#rbSignLabel').value.trim(),closing:$('#rbClosing').value.trim(),items:[...$('#rbItems').rows].map(r=>({name:r.querySelector('[data-rb-name]').value.trim(),quantity:r.querySelector('[data-rb-quantity]').value.trim(),amount:r.querySelector('[data-rb-amount]').value.trim()})).filter(i=>i.name)});
-  const save=()=>{const value=collect();if(!value.items.length){toast('Tambahkan minimal satu rincian pengeluaran.');return null}const total=value.items.reduce((sum,i)=>sum+(Number(String(i.amount).replace(/[^\d]/g,''))||0),0),summary=value.items.length===1?value.items[0].name:`${value.items.length} item reimbursement`,record=[code,dateText(value.letterDate),value.requester||'Pemohon',summary,money(total),value.status||'Menunggu'];if(isNew)data.reimburse.unshift(record);else data.reimburse[index]=record;const all=read(storage);all[code]=value;localStorage.setItem(storage,JSON.stringify(all));persist();window.dispatchEvent(new Event('ops:database-flush'));render();toast('Pengajuan reimbursement dan status tersimpan ke database lokal.');return{value,total}};
+  const save=()=>{
+    const value=collect();
+    if(!completeItems(value.items)){toast('Isi rincian pengeluaran sesuai bukti transaksi.');return null;}
+    const total=value.items.reduce((sum,item)=>sum+amountOf(item.amount),0);
+    if(missingBreakdown&&(value.items.length!==expectedCount||total!==accountTotal||value.items.some(item=>!amountOf(item.amount)))){
+      toast(`Isi ${expectedCount} rincian dengan total ${money(accountTotal)} sesuai pengajuan.`);
+      return null;
+    }
+    const summary=value.items.length===1?value.items[0].name:`${value.items.length} item reimbursement`;
+    const record=[code,dateText(value.letterDate),value.requester||'Pemohon',summary,money(total),value.status||'Menunggu'];
+    if(isNew)data.reimburse.unshift(record);else data.reimburse[index]=record;
+    const documents=read(storage);documents[code]=value;
+    localStorage.setItem(storage,JSON.stringify(documents));
+    persist();
+    render();
+    window.opsSaveState().then(()=>toast('Pengajuan reimbursement tersimpan.')).catch(()=>{});
+    return{value,total};
+  };
   $('#rbAdd').onclick=()=>$('#rbItems').insertAdjacentHTML('beforeend',row({name:'',quantity:'1 pcs',amount:''},$('#rbItems').rows.length));
   $('#rbItems').onclick=e=>{const button=e.target.closest('.remove-item');if(button){button.closest('tr').remove();[...$('#rbItems').rows].forEach((r,n)=>r.cells[0].textContent=n+1)}};
   $('#rbSave').onclick=save;
@@ -1584,7 +1630,6 @@ function installEmployeeLinkedWorkflows(){
   data.attendance.forEach(row=>ensureProfile(row[0]));
   const baseFields=fields;fields=(module,row=[])=>{if(module!=='attendance')return baseFields(module,row);const names=profiles(),selected=row[0]||names[0]||'';return `<label>Nama Karyawan<select required>${names.length?names.map(name=>`<option value="${esc(name)}" ${name===selected?'selected':''}>${esc(name)}</option>`).join(''):'<option value="">Belum ada karyawan</option>'}</select></label>`+input('Tanggal','date',toInput(row[1]))+input('Jam Masuk','time',row[2])+input('Jam Pulang','time',row[3]);};
   const employeeShortcut=$('#manageEmployees');if(employeeShortcut){employeeShortcut.style.display='none';employeeShortcut.setAttribute('aria-hidden','true');}
-  const overtimeEmployee=$('#otEmployee');if(overtimeEmployee){const syncOvertimeNames=()=>{const selected=overtimeEmployee.value;profiles().forEach(name=>{if(![...overtimeEmployee.options].some(option=>option.value===name))overtimeEmployee.add(new Option(name,name));});if(selected&&[...overtimeEmployee.options].some(option=>option.value===selected))overtimeEmployee.value=selected;};new MutationObserver(()=>requestAnimationFrame(syncOvertimeNames)).observe(overtimeEmployee,{childList:true});syncOvertimeNames();}
   const work=$('#work'),actions=work?.querySelector('.section-title>div:last-child');if(actions&&!$('#workImportInput'))actions.insertAdjacentHTML('afterbegin','<label class="outline import" id="workImportLabel">⇧ Impor Laporan<input id="workImportInput" type="file" accept=".csv,.xls,.xlsx" multiple hidden></label>');
   const normalize=value=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
   const readableDate=value=>{if(value instanceof Date&&!Number.isNaN(value))return human(`${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`);if(typeof value==='number'&&window.XLSX?.SSF){const date=XLSX.SSF.parse_date_code(value);if(date)return human(`${date.y}-${String(date.m).padStart(2,'0')}-${String(date.d).padStart(2,'0')}`);}const text=String(value||'').trim();if(/^\d{1,2}\/\d{1,2}\/20\d{2}$/.test(text))return text;const parsed=new Date(text);return Number.isNaN(parsed)?text:human(`${parsed.getFullYear()}-${String(parsed.getMonth()+1).padStart(2,'0')}-${String(parsed.getDate()).padStart(2,'0')}`);};

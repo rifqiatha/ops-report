@@ -26,8 +26,18 @@ async function run() {
       [employee, '2026-11-18', '08:28', '20:03:52', 'Hadir'],
       [employee, '21 Nov 2026', '22:00:30', '02:00', 'Hadir'],
       [employee, '24 Nov 2026', '08:00', '17:09:99', 'Hadir']
+    ], reimburse: [
+      ['RB-QA-001', '18 Nov 2026', employee, '2 item reimbursement', 'Rp100.000', 'Menunggu'],
+      ['RB-QA-002', '18 Nov 2026', employee, '2 item reimbursement', 'Rp200.000', 'Menunggu']
     ] },
-    preferences: { [storageKey]: JSON.stringify(serverNotes) }
+    preferences: {
+      [storageKey]: JSON.stringify(serverNotes),
+      'ops-employee-directory': JSON.stringify({ 'QA Profil Tanpa Absensi': {} }),
+      'ops-reimbursement-items': JSON.stringify({
+        'RB-QA-001': { items: [{description:'Dokumen',amount:'40000'},{description:'Transport',amount:'60000'}] },
+        'RB-QA-002': { items: [{description:'Nominal lama',amount:'108000'}] }
+      })
+    }
   });
   const browser = await chromium.launch({
     executablePath: process.env.OPS_TEST_BROWSER || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -65,6 +75,7 @@ async function run() {
     };
     const note = key => page.locator(`input[data-note-key="${key}"]`);
     await selectPeriod();
+    assert.deepEqual(await page.locator('#otEmployee option').allTextContents(), [employee]);
     await page.waitForFunction(() => document.querySelector('#otHours').textContent === '8j 27m');
     assert.equal(await page.locator('#otWorkHours').innerText(), '24j 27m');
     assert.equal(await page.locator('#otAmount').innerText(), 'Rp50.700');
@@ -125,6 +136,17 @@ async function run() {
     await page.locator('.nav[data-page="employees"]').click();
     await page.locator(`[data-employee-open="${employee}"]`).click();
     assert.equal(await page.locator('#employeeDetailWork').innerText(), '24j 27m');
+    await page.locator('#employeeDetailModal .close').click();
+    await page.locator('.nav[data-page="reimburse"]').click();
+    await page.locator('#reimburseRows tr').filter({hasText:'RB-QA-001'}).getByRole('button',{name:'Edit'}).click();
+    assert.deepEqual(await page.locator('#rbItems [data-rb-name]').evaluateAll(fields=>fields.map(field=>field.value)), ['Dokumen','Transport']);
+    await page.locator('#finalReimbursementModal .close').click();
+    await page.locator('#reimburseRows tr').filter({hasText:'RB-QA-002'}).getByRole('button',{name:'Edit'}).click();
+    assert.match(await page.locator('#finalReimbursementModal .doc-meta').innerText(), /Rp200\.000/);
+    assert.deepEqual(await page.locator('#rbItems [data-rb-name]').evaluateAll(fields=>fields.map(field=>field.value)), ['','']);
+    await page.locator('#rbSave').click();
+    assert.match(await page.locator('#toast').innerText(), /bukti transaksi/);
+    assert.equal((await state()).data.reimburse.find(row=>row[0]==='RB-QA-002')[4],'Rp200.000');
     assert.deepEqual(errors, []);
     console.log('PASS: overtime totals with seconds and overnight shifts, recovered notes, save/reload, print and employee profile');
   } finally {
