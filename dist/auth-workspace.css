@@ -150,3 +150,19 @@
     #login .login-card-top { margin-bottom:20px; }
   }
 }
+
+@media screen {
+  #app th.ops-sort, .modal th.ops-sort {
+    cursor:pointer; user-select:none; transition:background-color .12s ease;
+  }
+  th.ops-sort::after {
+    content:"\2195"; display:inline-block; margin-inline-start:.3em;
+    font:600 .95em/1 system-ui,sans-serif; opacity:.58;
+  }
+  th.ops-sort[aria-sort="ascending"]::after { content:"\2191"; opacity:1; }
+  th.ops-sort[aria-sort="descending"]::after { content:"\2193"; opacity:1; }
+  #app th.ops-sort:is(:hover,[aria-sort]), .modal th.ops-sort:is(:hover,[aria-sort]) {
+    background-color:#e5efff!important; color:#184aad!important;
+  }
+  th.ops-sort:focus-visible { outline:2px solid #326bd7; outline-offset:-2px; }
+}

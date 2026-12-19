@@ -134,7 +134,14 @@ async function run() {
     await selectPeriod();
     assert.equal(await note(employee + '|2026-11-24').inputValue(), 'Keterangan hasil pemulihan');
 
+    const sortDate=page.locator('#overtimeReport th.ops-sort').filter({hasText:'Tanggal'}).first();
+    await sortDate.click();
+    await sortDate.click();
     const [popup] = await Promise.all([page.waitForEvent('popup'), page.locator('#otPrint').click()]);
+    const printedNumbers=await popup.locator('tbody tr td:first-child').allTextContents();
+    assert.match(printedNumbers.pop().trim(),/^TOTAL/i);
+    assert.equal(printedNumbers.length,30);
+    assert.deepEqual(printedNumbers.map(Number),printedNumbers.map((_,i)=>i+1));
     const printed = await popup.locator('body').innerText();
     assert.match(printed, /24j 28m/);
     assert.match(printed, /8j 28m/);

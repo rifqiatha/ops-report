@@ -32,6 +32,9 @@ async function run(){
       ['server','16/11/2026','input[type=number]','54','54%']
     ]){
       await page.locator('.nav[data-page="'+key+'"]').click();
+      const date=page.locator('table:has(#'+key+'Rows) th.ops-sort').filter({hasText:'Tanggal'}).first();
+      await date.click();
+      await date.click();
       const rows=page.locator('#'+key+'Rows tr');
       await rows.filter({hasText:label}).locator('[data-edit]').click();
       await page.locator('#formFields '+input).last().fill(value);
