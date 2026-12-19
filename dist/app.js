@@ -60,7 +60,7 @@ function printDoc(m){if(['server','server-lantai5','server-r610'].includes(m)){c
 function input(l,t,v=''){return `<label>${l}<input type="${t}" value="${esc(v)}" required></label>`}function toInput(v=''){if(/^\d{2}\/\d{2}\/\d{4}$/.test(v)){const[a,b,c]=v.split('/');return `${c}-${b}-${a}`}const m=v.match(/(\d{1,2})\s+(\w+)\s+(\d{4})/);if(!m)return '';const mo={Jan:0,Feb:1,Mar:2,Apr:3,Mei:4,Jun:5,Jul:6,Agu:7,Sep:8,Okt:9,Nov:10,Des:11}[m[2].slice(0,3)]??10;return `${m[3]}-${String(mo+1).padStart(2,'0')}-${m[1].padStart(2,'0')}`}function human(v){if(!v)return '';const[y,m,d]=v.split('-');return `${d} ${['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][Number(m)-1]} ${y}`}
 function fields(m,r=[]){const choices=(list,value='')=>`<select required>${list.map(x=>`<option value="${x}" ${x===value?'selected':''}>${x}</option>`).join('')}</select>`;if(m==='server')return input('Tanggal','date',toInput(r[0]))+`<label>Ruangan${choices(['Lantai 5','R.610 Kaca'],r[1])}</label>`+input('Jam','time',r[2])+input('Suhu (°C)','number',String(r[3]||'').replace('°C',''))+input('Kelembaban (%)','number',String(r[4]||'').replace('%',''))+`<label>Upload paraf (PNG/JPG)<input id="signatureFile" type="file" accept="image/png,image/jpeg"></label>`;if(m==='work')return input('Tanggal','date',toInput(r[0]))+`<label>Kategori${choices(['Server','Network','Access Control','IP-PBX','CCTV','Lain-lain'],r[1])}</label>`+input('Judul','text',r[2])+`<label>Detail permasalahan<textarea rows="3" required>${esc(r[3]||'')}</textarea></label><label>Solusi<textarea rows="3" required>${esc(r[4]||'')}</textarea></label>`;if(m==='attendance')return input('Nama karyawan','text',r[0])+input('Tanggal','date',toInput(r[1]))+input('Jam masuk','time',r[2])+input('Jam pulang','time',r[3]);if(m==='reimburse')return input('Tanggal','date',toInput(r[1]))+input('Pemohon','text',r[2])+input('Keterangan','text',r[3])+input('Total biaya','number',String(r[4]||'').replace(/\D/g,''))+`<label>Status${choices(['Menunggu','Disetujui','Ditolak'],r[5]||'Menunggu')}</label>`;return input('Tanggal','date',toInput(r[1]))+input('Nama barang','text',r[2])+input('Jumlah','text',r[3])+input('Keperluan','text',r[4])+`<label>Status${choices(['Menunggu','Disetujui','Ditolak'],r[5]||'Menunggu')}</label>`}
 function modal(m,i=null){$('#modalTitle').textContent=(i===null?'Buat ':'Edit ')+({attendance:'absensi',work:'laporan pekerjaan',server:'pemeriksaan suhu server',reimburse:'pengajuan reimbursement',request:'pengajuan barang'}[m]);$('#formFields').innerHTML=fields(m,i===null?[]:data[m][i]);$('#modal').dataset.module=m;$('#modal').dataset.index=i===null?'':i;$('#modal').classList.remove('hidden')}
-$('#loginBtn').onclick=()=>{if($('#email').value&&$('#password').value){$('#login').classList.add('hidden');$('#app').classList.remove('hidden');sessionStorage.opsAuth='1'}else toast('Masukkan email dan kata sandi.')};if(sessionStorage.opsAuth){$('#login').classList.add('hidden');$('#app').classList.remove('hidden')}$('#logout').onclick=()=>{sessionStorage.removeItem('opsAuth');location.reload()};$$('[data-page]').forEach(b=>b.onclick=()=>show(b.dataset.page));$$('[data-new]').forEach(b=>b.onclick=()=>{show(b.dataset.new);setTimeout(()=>modal(b.dataset.new),100)});$$('.add').forEach(b=>b.onclick=()=>modal(b.closest('.report-page').dataset.module));$('.close').onclick=()=>$('#modal').classList.add('hidden');$('#modal').onclick=e=>{if(e.target===$('#modal'))$('#modal').classList.add('hidden')};$('#saveEntry').onclick=()=>{const m=$('#modal').dataset.module,i=$('#modal').dataset.index,v=$$('#formFields input:not([type=file]),#formFields textarea,#formFields select').map(x=>x.value);if(v.some(x=>!x))return toast('Lengkapi semua data terlebih dahulu.');let r;if(m==='work')r=[human(v[0]),...v.slice(1)];else if(m==='server')r=[v[0].split('-').reverse().join('/'),v[1],v[2],v[3]+'°C',v[4]+'%','Normal',uploadedParaf||(i===''?'Rifqi Muhammad Athallah':data[m][i][6])];else if(m==='attendance')r=[v[0],human(v[1]),v[2],v[3],'Hadir'];else if(m==='reimburse')r=[i===''?'RB-2026-'+(33+data.reimburse.length):data[m][i][0],human(v[0]),v[1],v[2],'Rp'+Number(v[3]).toLocaleString('id-ID'),v[4]];else r=[i===''?'PB-2026-'+(20+data.request.length):data[m][i][0],human(v[0]),v[1],v[2],v[3],v[4]];i===''?data[m].unshift(r):data[m][Number(i)]=r;uploadedParaf='';render();$('#modal').classList.add('hidden');toast(i===''?'Laporan berhasil disimpan.':'Perubahan tersimpan; rekap bulanan diperbarui.');};$$('.import input').forEach(i=>i.onchange=e=>e.target.files[0]&&toast('File dipilih. Hubungkan parser Excel di backend untuk impor produksi.'));$('#printAll').onclick=()=>printDoc($('.report-page.active-page')?.id);$('#monthlyPrint').onclick=()=>printDoc('monthly');document.addEventListener('change',e=>{if(e.target.id==='signatureFile'&&e.target.files[0]){const reader=new FileReader();reader.onload=()=>{uploadedParaf=reader.result;toast('Paraf siap dipakai pada laporan.');};reader.readAsDataURL(e.target.files[0])}});document.addEventListener('click',e=>{const ed=e.target.closest('[data-edit]');if(ed){const[m,i]=ed.dataset.edit.split(':');return modal(m,Number(i))}const p=e.target.closest('[data-print],.print-row');if(p)return printDoc(p.dataset.print||p.closest('.report-page')?.id);const tab=e.target.closest('[data-month-view]');if(tab){$$('[data-month-view]').forEach(x=>x.classList.toggle('active',x===tab));$('#monthlyTemperature').classList.toggle('hidden',tab.dataset.monthView!=='temperature');$('#monthlyWork').classList.toggle('hidden',tab.dataset.monthView!=='worklog')}});$$('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText(b.dataset.copy);toast('Panduan konfigurasi: gunakan environment variable '+b.dataset.copy+' di deployment.')});render();
+$('#loginBtn').onclick=()=>{if($('#email').value&&$('#password').value){$('#login').classList.add('hidden');$('#app').classList.remove('hidden');sessionStorage.opsAuth='1'}else toast('Masukkan email dan kata sandi.')};if(sessionStorage.opsAuth){$('#login').classList.add('hidden');$('#app').classList.remove('hidden')}$('#logout').onclick=()=>{sessionStorage.removeItem('opsAuth');location.reload()};$$('[data-page]').forEach(b=>b.onclick=()=>show(b.dataset.page));$$('[data-new]').forEach(b=>b.onclick=()=>{show(b.dataset.new);setTimeout(()=>modal(b.dataset.new),100)});$$('.add').forEach(b=>b.onclick=()=>modal(b.closest('.report-page').dataset.module));$('.close').onclick=()=>$('#modal').classList.add('hidden');$('#modal').onclick=e=>{if(e.target===$('#modal'))$('#modal').classList.add('hidden')};$('#saveEntry').onclick=()=>{const m=$('#modal').dataset.module,i=$('#modal').dataset.index,v=$$('#formFields input:not([type=file]),#formFields textarea,#formFields select').map(x=>x.value);if(v.some(x=>!x))return toast('Lengkapi semua data terlebih dahulu.');let r;if(m==='work')r=[human(v[0]),...v.slice(1)];else if(m==='server')r=[v[0].split('-').reverse().join('/'),v[1],v[2],v[3]+'°C',v[4]+'%','Normal',uploadedParaf||(i===''?'Rifqi Muhammad Athallah':data[m][i][6])];else if(m==='attendance')r=[v[0],human(v[1]),v[2],v[3],'Hadir'];else if(m==='reimburse')r=[i===''?'RB-2026-'+(33+data.reimburse.length):data[m][i][0],human(v[0]),v[1],v[2],'Rp'+Number(v[3]).toLocaleString('id-ID'),v[4]];else r=[i===''?'PB-2026-'+(20+data.request.length):data[m][i][0],human(v[0]),v[1],v[2],v[3],v[4]];i===''?data[m].unshift(r):data[m][Number(i)]=r;uploadedParaf='';render();$('#modal').classList.add('hidden');if(m==='attendance'){window.refreshOvertime?.();window.opsSaveState().then(()=>toast('Absensi tersimpan dan lembur diperbarui.')).catch(()=>{});}else toast(i===''?'Laporan berhasil disimpan.':'Perubahan tersimpan; rekap bulanan diperbarui.');};$$('.import input').forEach(i=>i.onchange=e=>e.target.files[0]&&toast('File dipilih. Hubungkan parser Excel di backend untuk impor produksi.'));$('#printAll').onclick=()=>printDoc($('.report-page.active-page')?.id);$('#monthlyPrint').onclick=()=>printDoc('monthly');document.addEventListener('change',e=>{if(e.target.id==='signatureFile'&&e.target.files[0]){const reader=new FileReader();reader.onload=()=>{uploadedParaf=reader.result;toast('Paraf siap dipakai pada laporan.');};reader.readAsDataURL(e.target.files[0])}});document.addEventListener('click',e=>{const ed=e.target.closest('[data-edit]');if(ed){const[m,i]=ed.dataset.edit.split(':');return modal(m,Number(i))}const p=e.target.closest('[data-print],.print-row');if(p)return printDoc(p.dataset.print||p.closest('.report-page')?.id);const tab=e.target.closest('[data-month-view]');if(tab){$$('[data-month-view]').forEach(x=>x.classList.toggle('active',x===tab));$('#monthlyTemperature').classList.toggle('hidden',tab.dataset.monthView!=='temperature');$('#monthlyWork').classList.toggle('hidden',tab.dataset.monthView!=='worklog')}});$$('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText(b.dataset.copy);toast('Panduan konfigurasi: gunakan environment variable '+b.dataset.copy+' di deployment.')});render();
 function buildMonthlyDocument(){const tabs=$('.monthly-tabs');if(!tabs||$('#monthlyFull'))return;tabs.insertAdjacentHTML('beforeend','<button data-month-view="full">Laporan lengkap</button>');const html=`<div id="monthlyFull" class="monthly-sheet hidden"><div class="sheet-title"><h2 contenteditable="true">LAPORAN BULANAN</h2><p contenteditable="true">NOVEMBER 2026</p></div><section class="monthly-intro" contenteditable="true"><b>Pendahuluan</b><p>Saya, Rifqi Muhammad Athallah, telah melaksanakan pekerjaan dan pengecekan operasional selama bulan ini. Berikut laporan pekerjaan dan hasil pengecekan yang telah dilakukan.</p></section><section><h3>Index Pekerjaan</h3><table class="monthly-table"><thead><tr><th>No.</th><th>Bulan</th><th>Tanggal</th><th>Kategori</th><th>Judul / Kegiatan</th><th>Detail Permasalahan</th><th>Solusi / Hasil</th></tr></thead><tbody>${data.work.map((r,i)=>`<tr><td>${i+1}</td><td>Nov26</td>${r.map(x=>`<td contenteditable="true">${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></section><section class="monthly-intro"><b>Catatan Bulanan</b><p contenteditable="true">Seluruh pekerjaan telah dicatat sesuai pelaksanaan. Tambahkan kesimpulan atau kendala bulan ini di sini.</p></section><div class="monthly-notes"><div><b>Disusun oleh</b><span contenteditable="true">Rifqi Muhammad Athallah</span><small>Tgl: ................................</small></div><div><b>Approval</b><span contenteditable="true">Yuna Sukmana</span><small>Tgl: ................................</small></div></div></div>`;$('#monthlyWork').insertAdjacentHTML('afterend',html);document.querySelector('[data-month-view="full"]').onclick=e=>{e.preventDefault();$$('[data-month-view]').forEach(x=>x.classList.toggle('active',x===e.currentTarget));$('#monthlyTemperature').classList.add('hidden');$('#monthlyWork').classList.add('hidden');$('#monthlyFull').classList.remove('hidden')}}
 function addMonthlyEditor(){const full=$('#monthlyFull');if(!full)return;const groups=['Server & Internet','Access Control / Fingerprint','CCTV','Printer & Scanner','Telepon / IP-PBX'];const rows=groups.map((g,i)=>`<section class="monthly-index"><h3>Tabel ${i+1}. Index Pekerjaan — ${g}</h3><table class="monthly-table"><thead><tr><th>No.</th><th>Tanggal</th><th>Uraian Pekerjaan</th><th>Hasil / Keterangan</th></tr></thead><tbody><tr><td>1</td><td contenteditable="true">—</td><td contenteditable="true">Klik untuk mengisi kegiatan ${g}</td><td contenteditable="true">Klik untuk mengisi hasil pemeriksaan</td></tr><tr><td>2</td><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr></tbody></table></section>`).join('');full.innerHTML=`<div class="monthly-editor"><b>Editor Laporan Bulanan</b><input id="monthlyTitle" value="LAPORAN BULANAN SEPTEMBER 2026"><textarea id="monthlyIntro">Saya, Rifqi Muhammad Athallah, telah merampungkan pekerjaan pada bulan September 2026. Dengan ini, kami menyerahkan laporan dari setiap pengecekan yang sudah dilakukan pada bulan September 2026.</textarea><button class="primary" id="saveMonthlyDoc">Simpan perubahan</button><button class="outline" id="downloadMonthlyDoc">Unduh Word yang bisa diedit</button></div><article id="wordReport" class="word-report"><h1 contenteditable="true">LAPORAN BULANAN SEPTEMBER 2026</h1><h2 contenteditable="true">RIFQI MUHAMMAD ATHALLAH</h2><h3>Pendahuluan</h3><p id="wordIntro" contenteditable="true"></p>${rows}<h3>Penutup</h3><p contenteditable="true">Demikian laporan bulanan ini dibuat untuk menjadi bahan evaluasi dan dokumentasi pekerjaan.</p></article>`;$('#wordIntro').textContent=$('#monthlyIntro').value;$('#saveMonthlyDoc').onclick=()=>{const t=$('#monthlyTitle').value;$('#wordReport h1').textContent=t;$('#wordIntro').textContent=$('#monthlyIntro').value;localStorage.setItem('monthly-word-report',full.innerHTML);toast('Laporan bulanan tersimpan.');};$('#downloadMonthlyDoc').onclick=()=>{const doc=`<html><head><meta charset="utf-8"><style>body{font-family:Arial}table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:6px}h1,h2,h3{text-align:center}</style></head><body>${$('#wordReport').outerHTML}</body></html>`;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'application/msword'}));a.download='Laporan Bulanan September 2026.doc';a.click();URL.revokeObjectURL(a.href)};const saved=localStorage.getItem('monthly-word-report');if(saved){full.innerHTML=saved;addMonthlyEditor()}}
 function addMonthlyRoomPrint(){const button=$('#monthlyPrint');if(!button)return;button.insertAdjacentHTML('beforebegin','<select id="monthlyRoom"><option value="Lantai 5">Lantai 5</option><option value="R.610 Kaca">R.610 Kaca</option></select>');button.onclick=()=>{const room=$('#monthlyRoom').value,rows=Array.from({length:30},(_,i)=>{const d=i+1,date=new Date(2026,10,i+1),weekend=[0,6].includes(date.getDay()),r=data.server.find(x=>x[1]===room&&Number(x[0].split('/')[0])===d);return `<tr class="${weekend?'weekend':''}"><td>${d}</td><td>${String(d).padStart(2,'0')}/11/2026</td><td>${date.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</td><td>${r?.[2]||''}</td><td>${r?.[3]||''}</td><td>${r?.[4]||''}</td><td>${r?.[5]==='Normal'?'✓':''}</td><td></td><td>${r?.[6]||''}</td></tr>`}).join('');const w=open('','_blank');w.document.write(`<style>body{font:11px Arial}h1,p{text-align:center}table{border-collapse:collapse;width:100%}th,td{border:1px solid #222;padding:5px;text-align:center}.weekend td{background:#ff2020!important}@media print{.weekend td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style><h1>Pengecekan Bulanan Suhu Ruang Server</h1><p>${room} · November 2026</p><table><thead><tr><th>No.</th><th>Tanggal</th><th>Hari / Tanggal</th><th>Jam</th><th>Suhu</th><th>Kelembaban</th><th>Normal</th><th>Abnormal</th><th>Paraf</th></tr></thead><tbody>${rows}</tbody></table>`);w.document.close();w.onafterprint=()=>w.close();setTimeout(()=>w.print(),300)}}
@@ -616,14 +616,13 @@ function syncLeaveMarkersToAttendance(){
   const button=$('#applyAttendanceMarker');if(!button)return;
   const markerKey='ops-attendance-day-markers',backupKey='ops-attendance-leave-backups';
   const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}};
-  const dateId=value=>{const raw=String(value||'').trim(),match=raw.match(/^(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)[a-z]*\s+(20\d{2})$/i),map={jan:0,feb:1,mar:2,apr:3,mei:4,jun:5,jul:6,agu:7,sep:8,okt:9,nov:10,des:11};return match?`${match[3]}-${String(map[match[2].toLowerCase().slice(0,3)]+1).padStart(2,'0')}-${match[1].padStart(2,'0')}`:''};
+  const dateId=value=>window.opsDataIntegrity.dateKey(value);
   const label=id=>{const [year,month,day]=id.split('-').map(Number),names=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];return `${String(day).padStart(2,'0')} ${names[month-1]} ${year}`};
   const sync=()=>{const markers=read(markerKey),backups=read(backupKey),defaultName=data.attendance.find(row=>row?.[0])?.[0]||'Rifqi';let changed=false;
     Object.entries(markers).forEach(([id,marker])=>{const index=data.attendance.findIndex(row=>dateId(row[1])===id);if(marker?.kind==='leave'){const reason=marker.reason||'Cuti / Izin',masuk=marker.inText||reason||'IZIN',pulang=marker.outText||reason||'IZIN';if(index<0){data.attendance.push([defaultName,label(id),masuk,pulang,reason]);backups[id]={created:true};changed=true;}else{if(!backups[id])backups[id]={row:[...data.attendance[index]]};const row=data.attendance[index];if(row[2]!==masuk||row[3]!==pulang||row[4]!==reason){data.attendance[index]=[row[0],row[1],masuk,pulang,reason];changed=true;}}}else if(backups[id]){if(backups[id].created&&index>=0)data.attendance.splice(index,1);else if(backups[id].row&&index>=0)data.attendance[index]=backups[id].row;delete backups[id];changed=true;}});
     localStorage.setItem(backupKey,JSON.stringify(backups));if(changed){persist();render();}
   };
   button.addEventListener('click',()=>setTimeout(sync,40));
-  setTimeout(sync,90);
   const style=document.createElement('style');style.textContent='@media screen{#attendanceRows .attendance-day-note{font-size:11px!important;color:#755300!important;font-weight:800!important}}';document.head.appendChild(style);
 }
 queueMicrotask(syncLeaveMarkersToAttendance);
@@ -1323,7 +1322,27 @@ function installOvertimeReport(){
   const renderOvertime=()=>{syncChoices();const selectedPeriod=period(),list=records(),employee=$('#otEmployee').value,notes=readOvertimeNotes(),work=list.reduce((sum,item)=>sum+item.worked,0),overtime=list.reduce((sum,item)=>sum+item.overtime,0),amount=list.reduce((sum,item)=>sum+item.amount,0),weekday=list.filter(item=>!item.weekend&&!item.holiday).reduce((sum,item)=>sum+item.overtime,0),weekend=list.filter(item=>item.weekend&&!item.holiday).reduce((sum,item)=>sum+item.overtime,0),national=list.filter(item=>item.holiday).reduce((sum,item)=>sum+item.overtime,0);$('#otWorkHours').textContent=time(work);$('#otHours').textContent=time(overtime);$('#otAmount').textContent=money(amount);$('#otCalculationNote').textContent=`Periode aktif: ${selectedPeriod.start.toLocaleDateString('id-ID')} s/d ${selectedPeriod.end.toLocaleDateString('id-ID')}. Rincian total lembur: hari kerja ${time(weekday)} · Sabtu/Minggu ${time(weekend)} · libur nasional ${time(national)}. Hari peringatan yang bukan libur nasional dihitung sebagai hari kerja biasa.`;$('#otRows').innerHTML=list.length?list.map((item,index)=>{const key=`${employee}|${dateValue(item.date)}`;return `<tr title="${esc(item.type)}"><td>${index+1}</td><td>${index+1}</td><td>${item.date.toLocaleDateString('id-ID')}</td><td>${names[item.date.getDay()]}</td><td>${esc(item.row[2]||'—')}</td><td>${esc(item.row[3]||'—')}</td><td>${time(item.worked)}</td><td>${time(item.overtime)}</td><td><div class="ot-note-wrap"><input class="ot-note" data-note-key="${esc(key)}" value="${esc(notes[key]||'')}" placeholder="Kegiatan lembur"><button type="button" class="ot-exclude" data-exclude-key="${esc(key)}">Keluarkan</button></div></td><td class="money">${money(item.amount)}</td></tr>`}).join(''):'<tr><td colspan="10">Belum ada data absensi untuk periode ini.</td></tr>';$('#otRows').querySelectorAll('.ot-note').forEach(input=>input.onchange=async()=>{const saved=readOvertimeNotes();saved[input.dataset.noteKey]=input.value.trim();localStorage.setItem(overtimeNotesKey,JSON.stringify(saved));try{await window.opsSaveState();toast('Keterangan lembur tersimpan.');}catch{/* Status kegagalan ditampilkan oleh penyimpanan server. */}});$('#otRows').querySelectorAll('.ot-exclude').forEach(button=>button.onclick=()=>{const excluded=(()=>{try{return JSON.parse(localStorage.getItem('ops-overtime-exclusions')||'{}')}catch{return{}}})();excluded[button.dataset.excludeKey]=true;localStorage.setItem('ops-overtime-exclusions',JSON.stringify(excluded));renderOvertime();toast('Tanggal dikeluarkan dari hitungan lembur.');});};
   const print=()=>{const list=records(),employee=$('#otEmployee').value,period=`${months[Number($('#otMonth').value)]} ${$('#otYear').value}`,work=list.reduce((sum,item)=>sum+item.worked,0),overtime=list.reduce((sum,item)=>sum+item.overtime,0),amount=list.reduce((sum,item)=>sum+item.amount,0),rows=list.map((item,index)=>`<tr><td>${index+1}</td><td>${index+1}</td><td>${item.date.toLocaleDateString('id-ID')}</td><td>${names[item.date.getDay()]}</td><td>${esc(item.row[2]||'—')}</td><td>${esc(item.row[3]||'—')}</td><td>${time(item.worked)}</td><td>${time(item.overtime)}</td><td>${item.holiday?'Rp150.000/hari':money(rate)}</td><td>${money(item.amount)}</td></tr>`).join('')||'<tr><td colspan="10">Tidak ada data absensi.</td></tr>';openPrintWindow(`Daftar Lembur ${employee}`,`<h1>Daftar Lembur Karyawan</h1><p><b>Nama:</b> ${esc(employee)}<br><b>Periode:</b> ${esc(period)}<br><b>Ketentuan:</b> Hari kerja dihitung setelah 8 jam; Sabtu/Minggu seluruh jam kerja dihitung lembur; tanggal merah ${money(150000)} per tanggal hadir.</p><table><thead><tr><th>No.</th><th>Kehadiran</th><th>Tanggal</th><th>Hari</th><th>Dari jam</th><th>S.D. jam</th><th>Jam kerja</th><th>Lembur</th><th>Tarif</th><th>Jumlah</th></tr></thead><tbody>${rows}<tr><td colspan="6" style="text-align:right"><b>TOTAL</b></td><td><b>${time(work)}</b></td><td><b>${time(overtime)}</b></td><td></td><td><b>${money(amount)}</b></td></tr></tbody></table><p style="margin-top:8mm"><b>Catatan:</b> Total sudah termasuk tarif jam kerja Sabtu/Minggu dan tarif tetap tanggal merah.</p>`)};
   ['otEmployee','otStart','otEnd'].forEach(id=>$('#'+id).addEventListener('change',renderOvertime));['otMonth','otYear'].forEach(id=>$('#'+id).addEventListener('change',()=>{const month=Number($('#otMonth').value),year=Number($('#otYear').value);$('#otStart').value=dateValue(new Date(year,month,16));$('#otEnd').value=dateValue(new Date(year,month+1,15));renderOvertime()}));$('#otPrint').onclick=print;
-  new MutationObserver(()=>requestAnimationFrame(renderOvertime)).observe($('#attendanceRows'),{childList:true});
+  let refreshFrame=0;
+  let lastOvertimeInputs='';
+  window.refreshOvertime=()=>{
+    cancelAnimationFrame(refreshFrame);
+    refreshFrame=requestAnimationFrame(()=>{
+      const inputs=JSON.stringify([
+        data.attendance,
+        localStorage.getItem('ops-attendance-day-markers'),
+        localStorage.getItem('ops-overtime-exclusions'),
+        localStorage.getItem(overtimeNotesKey)
+      ]);
+      if(inputs===lastOvertimeInputs)return;
+      lastOvertimeInputs=inputs;
+      renderOvertime();
+    });
+  };
+  const renderBeforeOvertime=render;
+  render=()=>{
+    renderBeforeOvertime();
+    window.refreshOvertime();
+  };
   installOvertimeNoteRecovery(renderOvertime);
   renderOvertime();
 }
@@ -1646,7 +1665,7 @@ function installEmployeeLinkedWorkflows(){
   const profiles=()=>{let saved={};try{saved=JSON.parse(localStorage.getItem(directoryKey)||'{}')}catch{}const names=[...new Set([...Object.keys(saved),...data.attendance.map(row=>row[0]).filter(Boolean)])];return names.sort((a,b)=>a.localeCompare(b,'id'));};
   const ensureProfile=name=>{const clean=String(name||'').trim();if(!clean)return;let saved={};try{saved=JSON.parse(localStorage.getItem(directoryKey)||'{}')}catch{}if(!saved[clean]){saved[clean]={department:'Operasional',shiftStart:'08:00',shiftEnd:'17:00'};localStorage.setItem(directoryKey,JSON.stringify(saved));}};
   data.attendance.forEach(row=>ensureProfile(row[0]));
-  const baseFields=fields;fields=(module,row=[])=>{if(module!=='attendance')return baseFields(module,row);const names=profiles(),selected=row[0]||names[0]||'';return `<label>Nama Karyawan<select required>${names.length?names.map(name=>`<option value="${esc(name)}" ${name===selected?'selected':''}>${esc(name)}</option>`).join(''):'<option value="">Belum ada karyawan</option>'}</select></label>`+input('Tanggal','date',toInput(row[1]))+input('Jam Masuk','time',row[2])+input('Jam Pulang','time',row[3]);};
+  const baseFields=fields;fields=(module,row=[])=>{if(module!=='attendance')return baseFields(module,row);const names=profiles(),selected=row[0]||names[0]||'';return `<label>Nama Karyawan<select required>${names.length?names.map(name=>`<option value="${esc(name)}" ${name===selected?'selected':''}>${esc(name)}</option>`).join(''):'<option value="">Belum ada karyawan</option>'}</select></label>`+input('Tanggal','date',window.opsDataIntegrity.dateKey(row[1]))+`<label>Jam Masuk<input type="time" step="1" value="${esc(row[2]||'')}" required></label><label>Jam Pulang<input type="time" step="1" value="${esc(row[3]||'')}" required></label>`;};
   const employeeShortcut=$('#manageEmployees');if(employeeShortcut){employeeShortcut.style.display='none';employeeShortcut.setAttribute('aria-hidden','true');}
   const work=$('#work'),actions=work?.querySelector('.section-title>div:last-child');if(actions&&!$('#workImportInput'))actions.insertAdjacentHTML('afterbegin','<label class="outline import" id="workImportLabel">⇧ Impor Laporan<input id="workImportInput" type="file" accept=".csv,.xls,.xlsx" multiple hidden></label>');
   const normalize=value=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -2245,18 +2264,27 @@ function installServerDatabaseBridge(){
   document.querySelector('main > header .top-actions')?.prepend(saveIndicator);
   const savedStatus=(state,text)=>{document.documentElement.dataset.saveStatus=state;saveIndicator.textContent=text;};
   saveIndicator.onclick=()=>window.opsSaveState().catch(()=>{});
-  let readyResolve,readyReject;
-  window.opsDatabaseReady=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});
-  window.opsDatabaseReady.catch(()=>{});
+  let connecting=null;
   const status=text=>{const node=$('#googleSheetsDualStatus');if(node)node.textContent=text;};
   const snapshot=()=>JSON.parse(JSON.stringify(data));
+  const sortedEntries=object=>Object.entries(object).sort(([a],[b])=>a.localeCompare(b));
+  const stateFingerprint=(rows,preferences)=>JSON.stringify([sortedEntries(rows),sortedEntries(preferences)]);
+  const savedFingerprint=()=>{
+    const keys=preferenceKeys();
+    const preferences=Object.fromEntries(keys.filter(key=>Object.hasOwn(baselinePreferences,key)).map(key=>[key,baselinePreferences[key]]));
+    return stateFingerprint(baseline,preferences);
+  };
+  const initialBrowserData=snapshot();
+  const initialBrowserPreferences=snapshotPreferences();
   const writeState=(keepalive=false)=>{
     writeChain=writeChain.catch(()=>{}).then(async()=>{
       if(!databaseReady||hydrating)return;
-      const sent=snapshot(),preferences=snapshotPreferences(),fingerprint=JSON.stringify({data:sent,preferences});
+      const sent=snapshot(),preferences=snapshotPreferences(),fingerprint=stateFingerprint(sent,preferences);
       if(fingerprint===lastSaved){savedStatus('saved','Tersimpan');return;}
+      const body=JSON.stringify({data:sent,baseData:baseline,preferences,basePreferences:baselinePreferences});
+      if(keepalive&&new TextEncoder().encode(body).byteLength>60*1024)return;
       savedStatus('saving','Menyimpan…');
-      const result=await request('/api/state',{method:'POST',keepalive,body:JSON.stringify({data:sent,baseData:baseline,preferences,basePreferences:baselinePreferences})});
+      const result=await request('/api/state',{method:'POST',keepalive,body});
       // Retain changes made during the request and rows added by another device.
       if(result.data){
         const reconciled=window.opsDataIntegrity.mergeState(result.data,snapshot(),sent);
@@ -2267,7 +2295,8 @@ function installServerDatabaseBridge(){
       if(savedNotes!==undefined&&localStorage.getItem(overtimeNotesKey)===(preferences[overtimeNotesKey]??null)){
         originalSetItem.call(localStorage,overtimeNotesKey,savedNotes);
       }
-      lastSaved=fingerprint;
+      lastSaved=savedFingerprint();
+      window.refreshOvertime?.();
       savedStatus('saved','Tersimpan');
     }).catch(error=>{
       savedStatus('error','Belum tersimpan · Coba lagi');
@@ -2281,7 +2310,7 @@ function installServerDatabaseBridge(){
     clearTimeout(writeTimer);
     writeTimer=setTimeout(()=>writeState().catch(()=>{}),450);
   };
-  window.opsSaveState=async()=>{await window.opsDatabaseReady;if(hydrating)await syncChain;clearTimeout(writeTimer);return writeState();};
+  window.opsSaveState=async()=>{if(!databaseReady)await connectDatabase();if(hydrating)await syncChain;clearTimeout(writeTimer);return writeState();};
   let syncChain=Promise.resolve();
   window.opsRunServerSync=path=>{
     const execute=async()=>{
@@ -2301,7 +2330,7 @@ function installServerDatabaseBridge(){
           if(preferenceKeys().includes(key)&&localPreferences[key]===beforePreferences[key])originalSetItem.call(localStorage,key,value);
         });
         baselinePreferences={...(state.preferences||{})};
-        lastSaved=JSON.stringify({data:baseline,preferences:snapshotPreferences()});
+        lastSaved=savedFingerprint();
         browserPersist();
         normalizeStoredCalendarLabels();
         render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
@@ -2326,17 +2355,20 @@ function installServerDatabaseBridge(){
     if(this===localStorage&&String(key).startsWith('ops-'))queueWrite();
   };
   window.addEventListener('pagehide',flushWrite);
-  window.addEventListener('ops:database-flush',flushWrite);
+  window.addEventListener('ops:database-flush',()=>window.opsSaveState().catch(()=>{}));
   const renderServerState=async()=>{
     const state=await request('/api/state');
-    hydrating=true;
+    const serverData=state.data;
     let recoveredOvertimeNotes=false;
-    if(state.initialized&&state.data){
-      Object.assign(data,state.data);
+    if(state.initialized&&serverData){
+      const pendingPreferences=snapshotPreferences();
+      const reconciled=window.opsDataIntegrity.mergeState(serverData,snapshot(),initialBrowserData);
+      Object.assign(data,reconciled);
       // Sesi dan pilihan logout bersifat khusus browser. Nilai lama dari
       // database tidak boleh mengembalikan/menimpa sesi saat startup.
       Object.entries(state.preferences||{}).forEach(([key,value])=>{
-        if(![overtimeNotesKey,'ops-internet-report-data','ops-internet-sheet-config','ops-report-session','ops-report-local-login-paused'].includes(key))originalSetItem.call(localStorage,key,value);
+        if([overtimeNotesKey,'ops-internet-report-data','ops-internet-sheet-config','ops-report-session','ops-report-local-login-paused'].includes(key))return;
+        if(pendingPreferences[key]===initialBrowserPreferences[key])originalSetItem.call(localStorage,key,value);
       });
       const serverNotes=parseOvertimeNotes(state.preferences?.[overtimeNotesKey]);
       const browserNotes=readOvertimeNotes();
@@ -2347,9 +2379,13 @@ function installServerDatabaseBridge(){
       normalizeStoredCalendarLabels();
     }
     else await request('/api/state',{method:'POST',body:JSON.stringify({data,preferences:snapshotPreferences()})});
-    baseline=snapshot();baselinePreferences=state.initialized?{...(state.preferences||{})}:snapshotPreferences();databaseReady=true;hydrating=false;readyResolve();render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
-    $('#otEmployee')?.dispatchEvent(new Event('change'));
-    if(recoveredOvertimeNotes)queueWrite();
+    baseline=state.initialized&&serverData?serverData:snapshot();
+    baselinePreferences=state.initialized?{...(state.preferences||{})}:snapshotPreferences();
+    lastSaved=savedFingerprint();
+    databaseReady=true;
+    savedStatus('saved','Terhubung');
+    render();window.refreshServerTemperatureFilter?.();window.refreshMonthlyTemperatureData?.();
+    if(recoveredOvertimeNotes||stateFingerprint(snapshot(),snapshotPreferences())!==lastSaved)queueWrite();
     const sync=state.temperatureSync;
     $('#googleSheetsTemperatureSyncDual')?.classList.toggle('connection-ready',Boolean(sync?.configured));
     if(sync?.configured){
@@ -2408,12 +2444,25 @@ function installServerDatabaseBridge(){
     auto.addEventListener('change',()=>saveConnection().catch(error=>status(`Jadwal server gagal diperbarui: ${error.message}`)));
   };
   bind();
-  renderServerState().catch(error=>{
-    databaseReady=false;readyReject(error);
-    savedStatus('error','Koneksi data gagal · Muat ulang');
-    status(`Database lokal belum berjalan: ${error.message}. Jalankan node server.js.`);
-    console.warn('Database lokal tidak tersedia:',error.message);
-  });
+  function connectDatabase(){
+    if(databaseReady)return Promise.resolve();
+    if(connecting)return connecting;
+    savedStatus('loading','Menghubungkan data…');
+    connecting=renderServerState().catch(error=>{
+      if(databaseReady){
+        console.warn('Tampilan setelah koneksi tidak dapat diperbarui:',error.message);
+        return;
+      }
+      savedStatus('error','Koneksi data gagal · Coba lagi');
+      status(`Database belum dapat dihubungi: ${error.message}`);
+      console.warn('Database lokal tidak tersedia:',error.message);
+      throw error;
+    }).finally(()=>{connecting=null;});
+    window.opsDatabaseReady=connecting;
+    connecting.catch(()=>{});
+    return connecting;
+  }
+  connectDatabase();
 }
 queueMicrotask(installServerDatabaseBridge);
 

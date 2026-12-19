@@ -32,6 +32,7 @@ async function run() {
     ] },
     preferences: {
       [storageKey]: JSON.stringify(serverNotes),
+      'ops-qa-large-state': 'x'.repeat(100000),
       'ops-employee-directory': JSON.stringify({ 'QA Profil Tanpa Absensi': {} }),
       'ops-reimbursement-items': JSON.stringify({
         'RB-QA-001': { items: [{description:'Dokumen',amount:'40000'},{description:'Transport',amount:'60000'}] },
@@ -156,6 +157,40 @@ async function run() {
     await page.locator('#rbSave').click();
     assert.match(await page.locator('#toast').innerText(), /bukti transaksi/);
     assert.equal((await state()).data.reimburse.find(row=>row[0]==='RB-QA-002')[4],'Rp200.000');
+    await page.locator('#finalReimbursementModal .close').click();
+
+    let failInitialRead=true;
+    let failNextSave=false;
+    await page.route('**/api/state',route=>{
+      if(route.request().method()==='GET'&&failInitialRead){
+        failInitialRead=false;
+        return route.abort('failed');
+      }
+      if(route.request().method()==='POST'&&failNextSave){
+        failNextSave=false;
+        return route.abort('failed');
+      }
+      return route.continue();
+    });
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('.database-save-indicator')?.textContent.includes('Koneksi data gagal'));
+    await page.locator('.database-save-indicator').click();
+    await page.evaluate(()=>window.opsDatabaseReady);
+    await page.locator('.nav[data-page="attendance"]').click();
+    const editable=page.locator('#attendanceRows tr').filter({hasText:'16 Nov 2026'});
+    await editable.getByRole('button',{name:'Edit'}).click();
+    assert.equal(await page.locator('#formFields input[type=date]').inputValue(),'2026-11-16');
+    await page.locator('#formFields input[type=time]').last().fill('19:09:22');
+    failNextSave=true;
+    await page.locator('#saveEntry').click();
+    await page.waitForFunction(()=>document.querySelector('.database-save-indicator')?.textContent.includes('Belum tersimpan'));
+    await selectPeriod();
+    assert.equal(await page.locator('#otHours').innerText(),'10j 28m');
+    await page.locator('.database-save-indicator').click();
+    await page.waitForFunction(()=>document.documentElement.dataset.saveStatus==='saved');
+    const retryState=await state();
+    assert.equal(retryState.data.attendance.find(row=>row[0]===employee&&row[1]==='16 Nov 2026')[3],'19:09:22');
+    assert.equal(JSON.parse(retryState.preferences[storageKey])[browserKey],'Keterangan lembur baru');
     assert.deepEqual(errors, []);
     console.log('PASS: overtime totals with seconds and overnight shifts, recovered notes, save/reload, print and employee profile');
   } finally {
