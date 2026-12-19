@@ -47,6 +47,34 @@
   .page .panel { border-color:#e1e8f2; border-radius:14px; }
   #toast { bottom:80px!important; right:20px; max-width:min(420px,calc(100vw - 40px)); }
   .database-save-indicator { max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* Wrap by available card width, including widths reduced by the sidebar. */
+  #attendanceDayControls { display:flex!important; flex-wrap:wrap!important; align-items:flex-end!important; gap:12px!important; padding:16px!important; min-inline-size:0; max-inline-size:100%; }
+  #attendanceDayControls > .attendance-marker-heading { flex:1 0 100%; min-width:0; }
+  #attendanceDayControls .attendance-marker-heading small { display:block; margin-top:4px; color:#6d7f99; font-size:12px; line-height:1.5; }
+  #attendanceDayControls > label { flex:1 1 160px; min-inline-size:0!important; max-inline-size:100%; }
+  #attendanceDayControls > .attendance-marker-reason { flex:2 1 240px; }
+  #attendanceDayControls :is(input,select) { box-sizing:border-box; inline-size:100%!important; min-inline-size:0!important; max-inline-size:100%; }
+  #attendanceDayControls > button { flex:0 1 180px; min-inline-size:0; max-inline-size:100%; min-block-size:42px!important; white-space:normal!important; margin-inline-start:auto; }
+  #app #work .filter { display:flex!important; flex-wrap:wrap!important; align-items:flex-end!important; gap:12px!important; }
+  #app #work .filter > label { flex:1 1 145px; min-inline-size:0!important; max-inline-size:100%; }
+  #app #work .filter > label:first-child { flex:2 1 240px; }
+  #app #work .filter label :is(input,select) { inline-size:100%; min-inline-size:0; max-inline-size:100%; }
+  #app #work .filter > .work-print-colors { flex:0 1 auto; min-inline-size:0; max-inline-size:100%; flex-wrap:wrap; }
+  #app #work .filter > button { flex:0 1 auto; min-inline-size:0; max-inline-size:100%; white-space:normal; }
+  #server .temperature-report-settings > div,
+  .temperature-report-settings-controls,
+  .temperature-report-settings-controls > #monthlyPeriodControls,
+  .temperature-report-settings-controls .monthly-print-controls { box-sizing:border-box; min-inline-size:0!important; max-inline-size:100%!important; }
+  .temperature-report-settings-controls :is(input,select,button) { box-sizing:border-box; min-inline-size:0!important; max-inline-size:100%!important; }
+  #server .temperature-report-settings-controls { grid-template-columns:minmax(0,1fr)!important; }
+  #server #monthlyPeriodControls { display:flex!important; flex-wrap:wrap; }
+  #server #monthlyPeriodControls > * { min-inline-size:0!important; max-inline-size:100%; }
+  #server #monthlyPeriodControls label { min-inline-size:0!important; grid-column:auto!important; }
+  @media(max-width:950px) {
+    #server .temperature-report-settings { grid-template-columns:minmax(0,1fr)!important; }
+    .temperature-report-settings-controls > #monthlyPeriodControls,
+    .temperature-report-settings-controls .monthly-print-controls { inline-size:100%!important; }
+  }
   @media(max-width:899px) {
     #login.login-wrap { grid-template-columns:1fr!important; }
     #login .login-scene { display:none!important; }

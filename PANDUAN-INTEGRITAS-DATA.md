@@ -1,4 +1,15 @@
-# Tampilan, penarikan spreadsheet dan penyimpanan data (r62)
+# Tampilan, penarikan spreadsheet dan penyimpanan data (r63)
+
+Panel Penanda tanggal pada Absensi, filter Laporan Pekerjaan, dan pengaturan
+cetak suhu memakai susunan yang dapat membungkus sesuai lebar kartu. Ukuran
+kontrol tidak lagi memaksa kartu menjadi lebih lebar daripada ruang halaman
+setelah dikurangi sidebar. Tombol tetap terlihat di dalam batas kartu tanpa
+menyembunyikan bagian yang melewati batas dengan pemotongan CSS.
+
+Uji `tests/container-bounds.cjs` memeriksa batas input, pilihan, dan tombol pada
+sebelas modul di sepuluh lebar layar (320–1920 piksel), termasuk panel sinkronisasi
+yang dibuka. Uji juga menerapkan rentang izin dan memverifikasi penyimpanannya.
+Uji ini disertakan dalam suite regresi.
 
 ## Login dan susunan tindakan halaman
 
