@@ -889,9 +889,10 @@ function installMonthlyTemperaturePrintControls(){
   if(!$('#monthlyTemperaturePrintPreview'))document.head.insertAdjacentHTML('beforeend','<style id="monthlyTemperaturePrintPreview">#monthlyTemperature .monthly-table th{background:var(--temperature-print-header,#e9eef5)!important}#monthlyTemperature .monthly-table tr.weekend td,#monthlyTemperature .monthly-table tr.holiday-row td{background:var(--temperature-print-weekend,#ff2020)!important;color:#000!important}#monthlyTemperature .monthly-table tr.leave-row td{background:var(--temperature-print-leave,#fff200)!important;color:#000!important}#monthlyTemperature .monthly-approval th{background:var(--temperature-print-header,#e9eef5)!important}#monthlyTemperature .monthly-approval .note-row td{background:var(--temperature-print-footer,#fff)!important}</style>');
   preview(colors);
   controls.insertAdjacentHTML('beforeend',`<fieldset id="monthlyTemperaturePrintColors" style="display:inline-flex;align-items:center;gap:8px;margin:0;border:0;padding:0"><legend style="position:absolute;inline-size:1px;block-size:1px;overflow:hidden">Warna tabel cetak suhu</legend><label style="display:inline-flex;align-items:center;gap:4px">Header <input type="color" data-monthly-print-color="header" value="${colors.header}"></label><label style="display:inline-flex;align-items:center;gap:4px">Tanggal merah <input type="color" data-monthly-print-color="weekend" value="${colors.weekend}"></label><label style="display:inline-flex;align-items:center;gap:4px">Cuti / izin <input type="color" data-monthly-print-color="leave" value="${colors.leave}"></label><label style="display:inline-flex;align-items:center;gap:4px">Catatan <input type="color" data-monthly-print-color="footer" value="${colors.footer}"></label></fieldset>`);
-  controls.querySelectorAll('[data-monthly-print-color]').forEach(input=>input.addEventListener('input',()=>{
+  const fields=$('#monthlyTemperaturePrintColors').querySelectorAll('[data-monthly-print-color]');
+  fields.forEach(input=>input.addEventListener('input',()=>{
     const next={...defaults};
-    controls.querySelectorAll('[data-monthly-print-color]').forEach(field=>next[field.dataset.monthlyPrintColor]=field.value);
+    fields.forEach(field=>next[field.dataset.monthlyPrintColor]=field.value);
     preview(next);
     localStorage.setItem(key,JSON.stringify(next));
   }));
@@ -3605,14 +3606,41 @@ setTimeout(()=>{
    page.  The monthly sheet remains the print source, but no longer forces
    operators to hunt through the monthly report just to configure a reading. */
 setTimeout(()=>{
-  const server=$('#server'),controls=$('#monthlyPeriodControls'),printControls=$('.monthly-print-controls');
+  const server=$('#server'),controls=$('#monthlyPeriodControls');
   if(!server||!controls||server.querySelector('#temperatureReportSettings'))return;
   const panel=document.createElement('section');panel.id='temperatureReportSettings';panel.className='temperature-report-settings panel';
-  panel.innerHTML='<div><p class="eyebrow">PENGATURAN SUHU</p><h3>Periode, status hari, warna dan cetak</h3><p>Pilih ruangan dan periode, tandai cuti/izin atau tanggal merah, lalu cetak laporan suhu dari sini.</p></div><div class="temperature-report-settings-controls"></div>';
-  const target=panel.querySelector('.temperature-report-settings-controls');
-  target.append(controls);
-  if(printControls)target.append(printControls);
-  else { const room=$('#monthlyRoom'),print=$('#monthlyPrint');if(room)target.append(room);if(print)target.append(print); }
+  panel.innerHTML='<div class="temperature-report-heading"><h3>Pengaturan suhu</h3><p>Atur periode, tandai hari libur atau izin, dan cetak laporan bulanan.</p></div>';
+  const printControls=$('.monthly-print-controls')||document.createElement('div');
+  printControls.classList.add('monthly-print-controls');
+  const footer=document.createElement('div');
+  footer.className='temperature-report-footer';
+  const labelControl=(id,title)=>{
+    const control=$('#'+id);
+    if(!control)return null;
+    const label=control.closest('label')||document.createElement('label');
+    const caption=document.createElement('span');
+    caption.textContent=title;
+    label.replaceChildren(caption,control);
+    return label;
+  };
+  const colors=$('#monthlyTemperaturePrintColors');
+  if(colors){
+    const options=document.createElement('details');
+    options.className='temperature-preview-colors';
+    options.innerHTML='<summary>Warna pratinjau</summary>';
+    options.append(colors);
+    footer.append(options);
+  }
+  const fields=[
+    ['monthlyRoom','Ruangan'],['monthlyMonth','Bulan'],['monthlyYear','Tahun'],
+    ['monthlyLeaveDay','Tanggal'],['monthlyLeaveStatus','Status hari'],['monthlyLeaveNote','Keterangan']
+  ].map(([id,title])=>labelControl(id,title)).filter(Boolean);
+  const apply=$('#applyMonthlyLeave'),print=$('#monthlyPrint');
+  controls.prepend(...fields);
+  if(apply)fields.at(-1)?.after(apply);
+  if(print)printControls.append(print);
+  footer.append(printControls);
+  panel.append(controls,footer);
   server.querySelector('.temperature-upload-hint')?.after(panel);
   const monthly=$('#monthly');
   if(monthly){monthly.hidden=true;monthly.setAttribute('aria-hidden','true');document.querySelector('[data-page="monthly"]')?.remove();}

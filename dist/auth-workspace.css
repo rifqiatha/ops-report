@@ -175,3 +175,44 @@
     margin:0; padding:7px 8px!important; line-height:1.25;
   }
 }
+
+@media screen {
+  #server #temperatureReportSettings {
+    grid-template-columns:minmax(0,1fr); gap:10px; padding:14px 16px;
+    background:#f7faff;
+  }
+  #temperatureReportSettings h3 { margin:0 0 4px; font-size:16px; }
+  #temperatureReportSettings .temperature-report-heading p { font-size:13px; }
+  #server #temperatureReportSettings #monthlyPeriodControls {
+    gap:8px 10px; align-items:end; justify-content:start;
+    margin:0; padding:0; border:0; background:transparent;
+  }
+  #temperatureReportSettings #monthlyPeriodControls > label {
+    display:grid!important; align-items:stretch!important; gap:4px!important;
+    flex:1 1 85px; width:auto; font-size:12px;
+  }
+  #temperatureReportSettings #monthlyPeriodControls > label:has(#monthlyRoom) { flex-basis:126px; }
+  #temperatureReportSettings #monthlyPeriodControls > label:has(#monthlyMonth) { flex-basis:110px; }
+  #temperatureReportSettings #monthlyPeriodControls > label:has(#monthlyLeaveStatus) { flex-basis:170px; }
+  #temperatureReportSettings #monthlyPeriodControls > label:has(#monthlyLeaveNote) { flex:2 1 205px; }
+  #temperatureReportSettings :is(#monthlyPeriodControls select,#monthlyLeaveNote,#applyMonthlyLeave,#monthlyPrint,.universal-upload) {
+    box-sizing:border-box; min-height:40px!important; height:40px; padding:7px 10px!important;
+    font-size:13px!important; line-height:1.2;
+  }
+  #temperatureReportSettings #monthlyPeriodControls :is(select,#monthlyLeaveNote) { width:100%!important; min-width:0; }
+  #temperatureReportSettings #monthlyPeriodControls #applyMonthlyLeave { width:auto; }
+  #temperatureReportSettings .temperature-report-footer {
+    display:flex; align-items:start; justify-content:space-between; flex-wrap:wrap; gap:10px;
+  }
+  #temperatureReportSettings .temperature-preview-colors { padding-top:8px; }
+  #temperatureReportSettings .temperature-preview-colors summary { cursor:pointer; font-size:12px; color:#284d80; }
+  #temperatureReportSettings #monthlyTemperaturePrintColors { display:flex!important; flex-wrap:wrap; padding-block:6px!important; }
+  #temperatureReportSettings #monthlyTemperaturePrintColors input { width:34px; height:30px; min-height:30px; padding:3px; }
+  #temperatureReportSettings .monthly-print-controls { margin:0 0 0 auto; justify-content:flex-end; }
+  @media(max-width:560px) {
+    #server #temperatureReportSettings { padding:12px; }
+    #temperatureReportSettings #monthlyPeriodControls > label { flex-grow:1; }
+    #temperatureReportSettings #monthlyPeriodControls #applyMonthlyLeave { flex:1 1 100%; }
+    #temperatureReportSettings .monthly-print-controls > * { width:100%; }
+  }
+}
