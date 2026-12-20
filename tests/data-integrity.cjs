@@ -65,6 +65,11 @@ let browser;
   assert.equal(await (await fetch(`${url}/api/attachments/${firstFile.id}`)).text(),'one,two','attachment downloads original bytes');
   assert(fs.readdirSync(path.join(directory,'state-backups')).length>0,'recovery snapshots created');
   const combined=mergeAttendance([old],[['Employee A','2026-11-01','','18:00:00','Hadir']]);
+  const legacy = ['Employee A','01 Nov 2026','08:29','17:17','Hadir'];
+  const full = ['Employee A','01 Nov 2026','08:29:17','17:17:50','Hadir'];
+  for (const [previous,incoming] of [[legacy,full],[full,legacy]]) {
+    assert.deepEqual(mergeAttendance([previous],[incoming])[0].slice(2,4),full.slice(2,4));
+  }
   assert.equal(combined.length,1); assert.equal(combined[0][2],'08:00:00'); assert.equal(combined[0][3],'18:00:00');
 
   browser=await chromium.launch({headless:true,executablePath:process.env.OPS_TEST_BROWSER||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'});

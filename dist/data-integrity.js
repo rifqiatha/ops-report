@@ -55,16 +55,23 @@
   function mergeAttendance(existing, incoming) {
     const key = row => `${String(row[0]).trim().replace(/\s+/g,' ').toLowerCase()}|${dateKey(row[1])}`;
     const merged = new Map(existing.map(row => [key(row), row]));
+    const meaningful = value => value && !/^(?:—|-|–)$/.test(String(value).trim());
+    const clock = value => /^\d{2}:\d{2}(?::\d{2})?$/.test(String(value));
     for (const row of incoming) {
       const old = merged.get(key(row));
       if (!old) { merged.set(key(row), row); continue; }
       const next = [...old];
-      const meaningful = value => value && !/^(?:—|-|–)$/.test(String(value).trim());
-      const clock = value => /^\d{2}:\d{2}(?::\d{2})?$/.test(String(value));
       for (const i of [2,3]) {
         if (!meaningful(row[i])) continue;
         if (clock(old[i]) && clock(row[i])) {
-          const sorted = [old[i],row[i]].sort(); next[i] = sorted[i === 2 ? 0 : 1];
+          const previous = old[i], received = row[i];
+          if (previous.slice(0, 5) === received.slice(0, 5) && previous.length !== received.length) {
+            // A minute-only value has unknown seconds, including in older archives.
+            next[i] = previous.length > received.length ? previous : received;
+          } else {
+            const sorted = [previous, received].sort();
+            next[i] = sorted[i === 2 ? 0 : 1];
+          }
         } else if (!meaningful(old[i]) || !clock(row[i])) next[i] = row[i];
       }
       next[4] = /izin|cuti|sakit|dinas/i.test(`${next[2]} ${next[3]}`) ? 'Izin' : clock(next[2]) ? (next[2].slice(0,5) > '08:15' ? 'Terlambat' : 'Hadir') : clock(next[3]) ? 'Hadir' : (old[4] || row[4]);

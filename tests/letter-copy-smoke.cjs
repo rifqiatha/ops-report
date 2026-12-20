@@ -53,6 +53,19 @@ async function run(){
         throw new Error(error.message+' '+JSON.stringify(await page.locator(`#${module}Rows tr`).evaluateAll(rows=>rows.map(row=>row.cells[0]?.textContent)))+' '+[...errors,...warnings].join(' | '));
       });
       const hex=page.locator(`#${prefix}HeaderColorHex`);
+      if(module==='reimburse'){
+        const controls=page.locator('#finalReimbursementModal .receipt-upload-actions > .outline');
+        for(const width of [1280,390]){
+          await page.setViewportSize({width,height:900});
+          const sizes=await controls.evaluateAll(nodes=>nodes.map(node=>{
+            const {width,height}=node.getBoundingClientRect();
+            return [Math.round(width),Math.round(height)];
+          }));
+          assert.equal(sizes.length,3);
+          assert.deepEqual(sizes,[sizes[0],sizes[0],sizes[0]]);
+        }
+        await page.setViewportSize({width:1280,height:900});
+      }
       assert.equal(await hex.inputValue(),'#123ABC');
       await page.getByRole('button',{name:'Salin kode warna Kepala tabel'}).click();
       assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'#123ABC');
