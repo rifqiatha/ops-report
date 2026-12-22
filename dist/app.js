@@ -1138,9 +1138,6 @@ function printRequestInvoice(doc,header){
   return openPrintWindow('Invoice',`<style>
     @page{size:A4 portrait;margin:10mm}
     .invoice{font:10pt/1.45 Arial,sans-serif;color:#202832;overflow-wrap:anywhere}
-    .invoice.invoice-with-footer{display:flex;flex-direction:column;min-height:275mm}
-    .invoice-with-footer > *{flex:none}
-    .invoice-with-footer .invoice-footer{margin-top:auto}
     .invoice h1,.invoice h2,.invoice p{margin:0;text-align:left}
     .invoice h2{font-size:10pt;margin-bottom:2mm}
     .invoice-hero,.invoice-footer{background:#222a34;color:#fff;padding:6mm 7mm}
@@ -1164,7 +1161,7 @@ function printRequestInvoice(doc,header){
     .invoice-signature img{display:block;width:33mm;height:13mm;margin:0 auto 2mm;padding:1mm;background:#fff;border-radius:1mm;object-fit:contain}
     .invoice-signature b{display:block;border-top:1px solid #c4cdd8;padding-top:2mm}
     @media print{.invoice,.invoice *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-  </style><article class="invoice${footer?' invoice-with-footer':''}">
+  </style><article class="invoice">
     ${banner}
     ${recipient||payment?`<div class="invoice-address">${recipient}${payment}</div>`:''}
     ${show('items')?`<table class="invoice-table"><colgroup><col style="width:8%"><col style="width:32%"><col style="width:16%"><col style="width:22%"><col style="width:22%"></colgroup>
@@ -1457,13 +1454,15 @@ function installFinalDocumentEditors(){
 
   const openRequest=(index,isNew=false,copy=false,invoiceOpen=false)=>{
     const entry=isNew&&!copy?null:data.request[index],storage='ops-request-final';
-    const documents=read(storage),code=isNew?nextLetterCode('PB',data.request,documents):entry[0];
+    const documents=read(storage);
+    // Title preferences retain identifiers of previously issued pengajuan after deletion.
+    const code=isNew?nextLetterCode('PB',data.request,{...documents,...read('ops-request-titles')}):entry[0];
     const sourceCode=entry?.[0]||code,saved=documents[sourceCode]||{};
     const doc={date:entry?.[1]?toInput(entry[1]):new Date().toISOString().slice(0,10),requester:'Rifqi Muhammad Athallah',recipient:'Manajer terkait',company:'',address:'',purpose:entry?.[4]||'',closingText:'Demikian pengajuan ini dibuat untuk diproses dan disetujui.',signatureLabel:'Pemohon',invoiceNumber:'',bankAccount:'',bankName:'',bankHolder:'',invoiceNotes:'',invoiceSections:{},items:[{name:entry?.[2]||'',quantity:'1',unit:'pcs',price:'0'}],...saved};
-    if(copy)doc.invoiceNumber='';
+    doc.invoiceNumber=(!isNew&&String(doc.invoiceNumber||'').trim())||'INV-'+code;
     if(!Array.isArray(doc.items)||!doc.items.length)doc.items=[{name:'',quantity:'1',unit:'pcs',price:'0'}];closeModal('finalRequestModal');
     const row=(item,n)=>`<tr><td>${n+1}</td><td><input data-rq-name value="${esc(item.name)}"></td><td><input data-rq-qty value="${esc(item.quantity)}"></td><td><input data-rq-unit value="${esc(item.unit)}"></td><td><input data-rq-price value="${esc(item.price)}"></td><td><button type="button" class="remove-item">Hapus</button></td></tr>`;
-    document.body.insertAdjacentHTML('beforeend',`<div id="finalRequestModal" class="modal request-doc-modal"><div class="modal-card"><button class="close" type="button">×</button><p class="eyebrow">PENGAJUAN BARANG & INVOICE</p><h3>${isNew?'Buat pengajuan barang':esc(code)}</h3><div class="request-doc-grid"><label>Tanggal pengajuan<input type="date" id="fqDate" value="${esc(doc.date)}"></label><label>Pemohon / penandatangan<input id="fqRequester" value="${esc(doc.requester)}"></label><label>Kepada Yth.<input id="fqRecipient" value="${esc(doc.recipient)}"></label><label>Perusahaan / instansi<input id="fqCompany" value="${esc(doc.company)}"></label><label class="full">Alamat penerima<input id="fqAddress" value="${esc(doc.address)}"></label><label class="full">Keperluan<textarea id="fqPurpose" rows="2">${esc(doc.purpose)}</textarea></label><label class="full">Teks penutup<textarea id="fqClosing" rows="2">${esc(doc.closingText)}</textarea></label><label>Label tanda tangan<input id="fqSignatureLabel" value="${esc(doc.signatureLabel)}"></label><label>Nomor invoice<input id="fqInvoiceNumber" value="${esc(doc.invoiceNumber)}"></label><label>Nomor rekening<input id="fqBankAccount" value="${esc(doc.bankAccount)}"></label><label>Nama bank<input id="fqBankName" value="${esc(doc.bankName)}"></label><label>Atas nama rekening<input id="fqBankHolder" value="${esc(doc.bankHolder)}"></label><label class="full">Catatan pembayaran<textarea id="fqInvoiceNotes" rows="3">${esc(doc.invoiceNotes)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian barang / jasa</b><small>Tambahkan semua item dalam satu pengajuan.</small></div><button type="button" class="outline" id="fqAdd">+ Tambah item</button></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Barang / jasa</th><th>Jumlah</th><th>Satuan</th><th>Harga satuan</th><th></th></tr></thead><tbody id="fqItems">${doc.items.map(row).join('')}</tbody></table></div></section><div class="request-doc-actions"><button type="button" class="outline" id="fqSave">Simpan</button><button type="button" class="outline" id="fqPrintRequest">Cetak pengajuan</button><button type="button" class="primary" id="fqPrintInvoice">Cetak invoice</button></div></div></div>`);
+    document.body.insertAdjacentHTML('beforeend',`<div id="finalRequestModal" class="modal request-doc-modal"><div class="modal-card"><button class="close" type="button">×</button><p class="eyebrow">PENGAJUAN BARANG & INVOICE</p><h3>${isNew?'Buat pengajuan barang':esc(code)}</h3><div class="request-doc-grid"><label>Tanggal pengajuan<input type="date" id="fqDate" value="${esc(doc.date)}"></label><label>Pemohon / penandatangan<input id="fqRequester" value="${esc(doc.requester)}"></label><label>Kepada Yth.<input id="fqRecipient" value="${esc(doc.recipient)}"></label><label>Perusahaan / instansi<input id="fqCompany" value="${esc(doc.company)}"></label><label class="full">Alamat penerima<input id="fqAddress" value="${esc(doc.address)}"></label><label class="full">Keperluan<textarea id="fqPurpose" rows="2">${esc(doc.purpose)}</textarea></label><label class="full">Teks penutup<textarea id="fqClosing" rows="2">${esc(doc.closingText)}</textarea></label><label>Label tanda tangan<input id="fqSignatureLabel" value="${esc(doc.signatureLabel)}"></label><label>Nomor invoice (otomatis)<input id="fqInvoiceNumber" value="${esc(doc.invoiceNumber)}" readonly></label><label>Nomor rekening<input id="fqBankAccount" value="${esc(doc.bankAccount)}"></label><label>Nama bank<input id="fqBankName" value="${esc(doc.bankName)}"></label><label>Atas nama rekening<input id="fqBankHolder" value="${esc(doc.bankHolder)}"></label><label class="full">Catatan pembayaran<textarea id="fqInvoiceNotes" rows="3">${esc(doc.invoiceNotes)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian barang / jasa</b><small>Tambahkan semua item dalam satu pengajuan.</small></div><button type="button" class="outline" id="fqAdd">+ Tambah item</button></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Barang / jasa</th><th>Jumlah</th><th>Satuan</th><th>Harga satuan</th><th></th></tr></thead><tbody id="fqItems">${doc.items.map(row).join('')}</tbody></table></div></section><div class="request-doc-actions"><button type="button" class="outline" id="fqSave">Simpan</button><button type="button" class="outline" id="fqPrintRequest">Cetak pengajuan</button><button type="button" class="primary" id="fqPrintInvoice">Cetak invoice</button></div></div></div>`);
     const modal=$('#finalRequestModal'),close=()=>closeModal('finalRequestModal');modal.querySelector('.close').onclick=close;modal.onclick=e=>{if(e.target===modal)close()};
     modal.dataset.sourceCode=sourceCode;
     if(copy)modal.querySelector('h3').textContent=`Salinan pengajuan ${sourceCode}`;
@@ -1475,7 +1474,24 @@ function installFinalDocumentEditors(){
       payment:'Informasi pembayaran',bankAccount:'Nomor rekening',items:'Tabel barang / jasa',
       total:'Total tagihan',notes:'Catatan',contact:'Kontak',signature:'Nama dan tanda tangan'
     };
-    invoiceDetails.insertAdjacentHTML('beforeend',`<fieldset class="full invoice-print-options"><legend>Tampilkan saat dicetak</legend>${Object.entries(sectionOptions).map(([key,label])=>`<label><input type="checkbox" data-invoice-section="${key}" ${doc.invoiceSections?.[key]!==false?'checked':''}> ${label}</label>`).join('')}</fieldset>`);['fqInvoiceNumber','fqBankAccount','fqBankName','fqBankHolder','fqInvoiceNotes'].forEach(id=>invoiceDetails.append(modal.querySelector('#'+id).closest('label')));
+    invoiceDetails.insertAdjacentHTML('beforeend',`<details class="full invoice-print-dropdown"><summary><span>Bagian yang dicetak</span><span data-invoice-count></span></summary><fieldset class="invoice-print-options"><legend class="invoice-visually-hidden">Pilih bagian yang dicetak</legend>${Object.entries(sectionOptions).map(([key,label])=>`<label><input type="checkbox" data-invoice-section="${key}" ${doc.invoiceSections?.[key]!==false?'checked':''}> ${label}</label>`).join('')}</fieldset></details>`);
+    const printDropdown=invoiceDetails.querySelector('.invoice-print-dropdown');
+    const printCheckboxes=[...printDropdown.querySelectorAll('input')];
+    const updatePrintCount=()=>{
+      printDropdown.querySelector('[data-invoice-count]').textContent=printCheckboxes.filter(input=>input.checked).length+'/'+printCheckboxes.length;
+    };
+    printDropdown.addEventListener('change',updatePrintCount);
+    printDropdown.addEventListener('keydown',event=>{
+      if(event.key!=='Escape'||!printDropdown.open)return;
+      event.stopPropagation();
+      printDropdown.open=false;
+      printDropdown.querySelector('summary').focus();
+    });
+    modal.addEventListener('click',event=>{
+      if(!printDropdown.contains(event.target))printDropdown.open=false;
+    });
+    updatePrintCount();
+    ['fqInvoiceNumber','fqBankAccount','fqBankName','fqBankHolder','fqInvoiceNotes'].forEach(id=>invoiceDetails.append(modal.querySelector('#'+id).closest('label')));
     const saveRequestOpening=()=>{const openings=read(openingStorage);openings[code]=$('#fqOpening').value.trim();localStorage.setItem(openingStorage,JSON.stringify(openings));return openings[code]};
     const invoiceClosingStorage='ops-request-invoice-closings',invoiceClosing=read(invoiceClosingStorage)[sourceCode]||'';invoiceDetails.insertAdjacentHTML('beforeend',`<label class="full">Teks penutup Invoice<textarea id="fqInvoiceClosing" rows="2">${esc(invoiceClosing)}</textarea></label>`);const saveInvoiceClosing=()=>{const closings=read(invoiceClosingStorage);closings[code]=$('#fqInvoiceClosing').value.trim();localStorage.setItem(invoiceClosingStorage,JSON.stringify(closings));return closings[code]};
     let legacyInvoiceHeaders={};try{legacyInvoiceHeaders=JSON.parse(localStorage.getItem('ops-request-invoice-headers')||'{}')[sourceCode]||{}}catch{}const titleStorage='ops-request-titles',phoneStorage='ops-request-phones',requestTitle=(read(titleStorage)[sourceCode]||'Pengajuan Barang'),requestPhone=(read(phoneStorage)[sourceCode]??legacyInvoiceHeaders.phone??'');requestGrid.insertAdjacentHTML('afterbegin',`<label>Judul dokumen<input id="fqDocumentTitle" value="${esc(requestTitle)}" placeholder="Contoh: Pengajuan Barang"></label><label>Nomor telepon / WhatsApp<input id="fqPhone" value="${esc(requestPhone)}" placeholder="Contoh: 0812 3456 7890"></label>`);const saveRequestTitle=()=>{const titles=read(titleStorage);titles[code]=$('#fqDocumentTitle').value.trim()||'Pengajuan Barang';localStorage.setItem(titleStorage,JSON.stringify(titles));return titles[code]},saveRequestPhone=()=>{const phones=read(phoneStorage);phones[code]=$('#fqPhone').value.trim();localStorage.setItem(phoneStorage,JSON.stringify(phones));return phones[code]};

@@ -73,7 +73,7 @@ async function run(){
         assert.equal(await page.locator('#fqOpening').inputValue(),'Pembuka QA');
         assert.equal(await page.locator('#fqInvoiceClosing').inputValue(),'Penutup invoice QA');
         assert.equal(await page.locator('[data-ih="city"]').inputValue(),'Bandung');
-        assert.equal(await page.locator('#fqInvoiceNumber').inputValue(),'');
+        assert.match(await page.locator('#fqInvoiceNumber').inputValue(),/^INV-PB-\d{4}-\d+$/);
       }else assert.equal(await page.locator('#rbStatus').inputValue(),'Menunggu');
       const [popup]=await Promise.all([page.waitForEvent('popup'),page.locator(module==='reimburse'?'#rbPrint':'#fqPrintRequest').click()]);
       assert.match(await popup.locator('body').innerText(),module==='reimburse'?/Galon QA/:/Kabel QA/);
@@ -96,6 +96,7 @@ async function run(){
       assert.deepEqual(get(saved,colorKey,id),palette);
       assert.deepEqual(get(saved,colorKey,copyRow[0]),{...palette,header:'#abcdef'});
       if(module==='request'){
+        assert.equal(get(saved,key,copyRow[0]).invoiceNumber,'INV-'+copyRow[0]);
         assert.equal(get(saved,'ops-request-invoice-headers',copyRow[0]).city,'Bandung');
         assert.equal(get(saved,'ops-request-invoice-closings',copyRow[0]),'Penutup invoice QA');
       }
@@ -146,15 +147,33 @@ async function run(){
     await page.locator('.nav[data-page="request"]').click();
     await requestRow.locator('[data-request-invoice]').click();
     const invoice=page.locator('#requestInvoiceSection');
+    const dropdown=invoice.locator('.invoice-print-dropdown');
+    const chooseParts=()=>dropdown.locator('summary').click();
     assert.equal(await invoice.evaluate(details=>details.open),true);
-    await invoice.locator('summary').click();
+    assert.equal(await page.locator('#fqInvoiceNumber').inputValue(),'INV-QA-01');
+    assert.equal(await page.locator('#fqInvoiceNumber').getAttribute('readonly'),'');
+    await invoice.locator(':scope > summary').click();
     assert.equal(await page.locator('#fqBankName').isVisible(),false);
-    await invoice.locator('summary').click();
+    await invoice.locator(':scope > summary').click();
     await page.fill('#fqBankName','Bank QA');
     await page.fill('#fqBankAccount','00123456789');
     await page.fill('#fqInvoiceNotes','Mohon sertakan nomor invoice.');
     await page.fill('#fqPhone','0812000000');
+    assert.equal(await dropdown.evaluate(details=>details.open),false);
+    const fieldPosition=await page.locator('#fqBankName').evaluate(node=>node.getBoundingClientRect().top+node.closest('.modal-card').scrollTop);
+    await chooseParts();
+    assert.equal(await page.locator('#fqBankName').evaluate(node=>node.getBoundingClientRect().top+node.closest('.modal-card').scrollTop),fieldPosition);
     await page.uncheck('[data-invoice-section="payment"]');
+    assert.equal(await dropdown.locator('[data-invoice-count]').innerText(),'10/11');
+    await page.keyboard.press('Escape');
+    assert.equal(await dropdown.evaluate(details=>details.open),false);
+    await page.setViewportSize({width:390,height:844});
+    await chooseParts();
+    const mobileMenu=await dropdown.locator('fieldset').boundingBox();
+    const mobileModal=await page.locator('#finalRequestModal .modal-card').boundingBox();
+    assert.ok(mobileMenu.x>=mobileModal.x&&mobileMenu.x+mobileMenu.width<=mobileModal.x+mobileModal.width);
+    await dropdown.locator('summary').press('Escape');
+    await page.setViewportSize({width:1280,height:900});
     await page.click('#fqSave');
     await page.evaluate(()=>window.opsSaveState());
     assert.equal(get(await state(),pbKey,pb).invoiceSections.payment,false);
@@ -175,7 +194,6 @@ async function run(){
         headingBackground:getComputedStyle(hero).backgroundColor,
         footerText:getComputedStyle(footer.querySelector('b')).color,
         tableHeader:getComputedStyle(table.querySelector('th')).backgroundColor,
-        footerBottom:footer.getBoundingClientRect().bottom-element.getBoundingClientRect().top,
         spaceBeforeFooter:footer.getBoundingClientRect().top-element.querySelector('.invoice-summary').getBoundingClientRect().bottom
       };
     });
@@ -183,13 +201,15 @@ async function run(){
     assert.equal(printed.headingBackground,'rgb(34, 42, 52)');
     assert.equal(printed.footerText,'rgb(255, 255, 255)');
     assert.equal(printed.tableHeader,'rgb(221, 231, 240)');
-    assert.ok(printed.footerBottom>270*96/25.4 && printed.spaceBeforeFooter>100,'Short invoice footer sits near the bottom of the A4 page');
+    assert.ok(Math.abs(printed.spaceBeforeFooter)<2,'Contact and signature sit directly below the totals');
     const pdf=await invoicePrint.pdf({path:process.env.OPS_INVOICE_REVIEW_PDF,preferCSSPageSize:true});
     assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,1);
     await invoicePrint.close();
     await requestRow.locator('[data-request-invoice]').click();
     assert.equal(await page.locator('[data-invoice-section="payment"]').isChecked(),false);
+    await chooseParts();
     await page.check('[data-invoice-section="payment"]');
+    await page.keyboard.press('Escape');
     await page.locator('#fqItems [data-rq-qty]').first().fill('0');
     await page.click('#fqPrintInvoice');
     assert.equal(await page.locator('#finalRequestModal').isVisible(),true);
@@ -212,10 +232,12 @@ async function run(){
     await longInvoice.close();
     assert.equal(get(await state(),pbKey,pb).items.length,1,'Printing a long draft does not change saved items');
     await requestRow.locator('[data-request-invoice]').click();
+    await chooseParts();
     await page.check('[data-invoice-section="payment"]');
     for(const section of ['title','number','date','recipient','bankAccount','items','total','notes','contact','signature']){
       await page.uncheck(`[data-invoice-section="${section}"]`);
     }
+    await page.keyboard.press('Escape');
     const [hiddenInvoice]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintInvoice')]);
     await hiddenInvoice.locator('[data-invoice-payment]').waitFor();
     assert.equal(await hiddenInvoice.locator('.invoice > *').count(),1);
@@ -223,7 +245,7 @@ async function run(){
     assert.doesNotMatch(await hiddenInvoice.locator('.invoice').innerText(),/00123456789/);
     await hiddenInvoice.close();
     assert.deepEqual(errors,[]);
-    console.log('PASS: letter copy and print, every invoice section hides correctly, bank number keeps leading zeroes, print colours, A4 footer position, multi-page PDF and Settings signature.');
+    console.log('PASS: letter copy and print, automatic invoice number, compact dropdown, print options, bank number, colours, compact footer, and Settings signature.');
   }finally{await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

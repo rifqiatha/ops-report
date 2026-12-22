@@ -222,11 +222,21 @@
     cursor:pointer; color:#214675; font-weight:700; padding:2px 0;
   }
   #requestInvoiceSection[open] > summary { margin-bottom:10px; }
-  #requestInvoiceSection .invoice-print-options {
-    min-width:0; display:flex; flex-wrap:wrap; gap:8px 14px;
-    margin:0; padding:7px 10px 9px; border:1px solid #d7e3f2; border-radius:8px;
+  #requestInvoiceSection .invoice-print-dropdown { position:relative; min-width:0; }
+  #requestInvoiceSection .invoice-print-dropdown > summary {
+    cursor:pointer; padding:8px 10px; border:1px solid #cad8ed; border-radius:8px;
+    color:#214675; background:#fff; font-size:13px; font-weight:700;
   }
-  #requestInvoiceSection .invoice-print-options legend { font-size:12px; font-weight:700; }
-  #requestInvoiceSection .invoice-print-options label { display:inline-flex; align-items:center; gap:5px; }
-  #requestInvoiceSection .invoice-print-options input { width:16px; height:16px; min-height:0; margin:0; }
+  #requestInvoiceSection .invoice-print-dropdown summary [data-invoice-count] { float:right; font-weight:500; }
+  #requestInvoiceSection .invoice-print-options {
+    position:absolute; z-index:2; inset-inline:0; top:calc(100% + 4px); min-width:0; max-height:200px;
+    overflow:auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:4px;
+    margin:0; padding:8px; border:1px solid #d7e3f2; border-radius:8px; background:#fff;
+    box-shadow:0 8px 20px #16385726;
+  }
+  #requestInvoiceSection .invoice-visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  #requestInvoiceSection .invoice-print-options label {
+    display:flex; align-items:center; gap:7px; min-width:0; min-height:34px; padding:4px; font-size:12px;
+  }
+  #requestInvoiceSection .invoice-print-options input { flex:none; width:16px!important; height:16px; min-height:0; margin:0; }
 }
