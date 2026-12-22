@@ -1117,6 +1117,92 @@ function printInvoicePaperStandard(doc,h,total,colors){
 }
 
 /* Invoice uses a separate print layout and reads the current executor signature. */
+function invoiceSignatureMode(value){
+  return value==='wet'||value==='draw' ? value : 'settings';
+}
+
+function isInvoiceDrawing(value){
+  return typeof value==='string'&&value.length<=200000&&/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(value);
+}
+
+function installInvoiceSignatureInput(invoiceDetails,doc){
+  invoiceDetails.insertAdjacentHTML('beforeend',`<label class="full">Tanda tangan invoice
+    <select id="fqInvoiceSignatureMode"><option value="settings">Gunakan tanda tangan dari Pengaturan</option><option value="wet">Tanda tangan basah setelah dicetak</option><option value="draw">Gambar tanda tangan di sini</option></select>
+  </label><section class="full invoice-signature-drawing" hidden>
+    <p>Gambar dengan mouse, pena, atau sentuhan.</p>
+    <canvas width="600" height="160" aria-label="Bidang gambar tanda tangan"></canvas>
+    <button type="button" class="outline">Hapus gambar</button>
+    <input id="fqInvoiceSignatureDrawing" type="hidden">
+  </section>`);
+  const mode=invoiceDetails.querySelector('#fqInvoiceSignatureMode');
+  const panel=invoiceDetails.querySelector('.invoice-signature-drawing');
+  const image=panel.querySelector('input'),canvas=panel.querySelector('canvas');
+  const ctx=canvas.getContext('2d');
+  ctx.strokeStyle=ctx.fillStyle='#18283c';
+  ctx.lineWidth=3;
+  ctx.lineJoin=ctx.lineCap='round';
+  mode.value=invoiceSignatureMode(doc.invoiceSignatureMode);
+  image.value=isInvoiceDrawing(doc.invoiceSignatureDrawing)?doc.invoiceSignatureDrawing:'';
+  let pointer=null,drawVersion=0,loading=false;
+  const syncVisibility=()=>{panel.hidden=mode.value!=='draw';};
+  const restore=()=>{
+    const version=++drawVersion;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    loading=isInvoiceDrawing(image.value);
+    if(loading){
+      const source=new Image();
+      source.onload=()=>{
+        if(version!==drawVersion)return;
+        ctx.drawImage(source,0,0,canvas.width,canvas.height);
+        loading=false;
+      };
+      source.onerror=()=>{if(version===drawVersion)loading=false;};
+      source.src=image.value;
+    }
+    syncVisibility();
+  };
+  const position=event=>{
+    const rect=canvas.getBoundingClientRect();
+    return [(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];
+  };
+  canvas.addEventListener('pointerdown',event=>{
+    if(loading||pointer!==null||event.button!==0)return;
+    event.preventDefault();
+    pointer=event.pointerId;
+    canvas.setPointerCapture(pointer);
+    const [x,y]=position(event);
+    ctx.beginPath();
+    ctx.arc(x,y,1.5,0,2*Math.PI);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+  });
+  canvas.addEventListener('pointermove',event=>{
+    if(event.pointerId!==pointer)return;
+    const [x,y]=position(event);
+    ctx.lineTo(x,y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+  });
+  const finish=event=>{
+    if(event.pointerId!==pointer)return;
+    pointer=null;
+    image.value=canvas.toDataURL('image/png');
+    image.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,finish);
+  panel.querySelector('button').onclick=()=>{
+    pointer=null;
+    image.value='';
+    restore();
+    image.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  mode.addEventListener('change',syncVisibility);
+  restore();
+  return restore;
+}
+
 function printRequestInvoice(doc,header){
   const rupiah=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
   const date=new Date(doc.date+'T00:00:00');
@@ -1131,12 +1217,25 @@ function printRequestInvoice(doc,header){
   const total=costs.total;
   const rows=requestCostRows(costs,value=>rupiah.format(value));
   let signature='';
-  try{
-    const source=JSON.parse(localStorage.getItem('ops-shared-signatures')||'{}')?.pelaksana;
-    if(typeof source==='string'&&/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(source)){
-      signature=`<img src="${esc(source)}" alt="Tanda tangan pelaksana dari Pengaturan">`;
+  const mode=invoiceSignatureMode(doc.invoiceSignatureMode);
+  if(optional.signature!==false){
+    if(mode==='wet'){
+      signature='<div class="invoice-wet-space" aria-hidden="true"></div>';
+    }else if(mode==='draw'){
+      if(!isInvoiceDrawing(doc.invoiceSignatureDrawing)){
+        toast('Gambar tanda tangan atau pilih metode tanda tangan lain.');
+        return null;
+      }
+      signature=`<img src="${esc(doc.invoiceSignatureDrawing)}" alt="Tanda tangan yang digambar pada invoice">`;
+    }else{
+      try{
+        const source=JSON.parse(localStorage.getItem('ops-shared-signatures')||'{}')?.pelaksana;
+        if(typeof source==='string'&&/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(source)){
+          signature=`<img src="${esc(source)}" alt="Tanda tangan pelaksana dari Pengaturan">`;
+        }
+      }catch{}
     }
-  }catch{}
+  }
   const bits=(...values)=>values.filter(Boolean).map(value=>`<p>${esc(value)}</p>`).join('');
   const show=key=>optional[key]!==false;
   const paymentDetails=[
@@ -1189,7 +1288,7 @@ function printRequestInvoice(doc,header){
     .invoice-amount{grid-column:2;align-self:start;display:flex;justify-content:space-between;gap:2mm;border-top:1px solid #6d7b8b;padding-top:2mm;font-size:12pt}
     .invoice-footer{align-items:end;min-height:27mm;border-radius:0 0 5mm 5mm;break-inside:avoid}
     .invoice-signature{grid-column:2;justify-self:end;max-width:100%;min-width:42mm;text-align:center}
-    .invoice-signature img{display:block;width:33mm;height:13mm;margin:0 auto 2mm;padding:1mm;background:#fff;border-radius:1mm;object-fit:contain}
+    .invoice-signature img,.invoice-wet-space{display:block;width:33mm;height:13mm;margin:0 auto 2mm;padding:1mm;background:#fff;border-radius:1mm;object-fit:contain}
     .invoice-signature b{display:block;border-top:1px solid #c4cdd8;padding-top:2mm}
     @media print{.invoice,.invoice *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   </style><article class="invoice">
@@ -1507,6 +1606,7 @@ function installFinalDocumentEditors(){
     };
     invoiceDetails.insertAdjacentHTML('beforeend',`<details class="full invoice-print-dropdown"><summary><span>Bagian yang dicetak</span><span data-invoice-count></span></summary><fieldset class="invoice-print-options"><legend class="invoice-visually-hidden">Pilih bagian yang dicetak</legend>${Object.entries(sectionOptions).map(([key,label])=>`<label><input type="checkbox" data-invoice-section="${key}" ${doc.invoiceSections?.[key]!==false?'checked':''}> ${label}</label>`).join('')}</fieldset></details>`);
     invoiceDetails.insertAdjacentHTML('beforeend',`<label class="full invoice-optional-choice"><input type="checkbox" id="fqIncludeOptional" ${doc.includeOptionalItems!==false?'checked':''}> Sertakan item opsional dalam tagihan invoice</label>`);
+    const refreshInvoiceDrawing=installInvoiceSignatureInput(invoiceDetails,copy?{...doc,invoiceSignatureDrawing:''}:doc);
     const printDropdown=invoiceDetails.querySelector('.invoice-print-dropdown');
     const printCheckboxes=[...printDropdown.querySelectorAll('input')];
     const updatePrintCount=()=>{
@@ -1534,7 +1634,14 @@ function installFinalDocumentEditors(){
     const draft=()=>{
       const value=collect();
       if(!value.items.length){toast('Tambahkan minimal satu barang atau jasa.');return null;}
-      Object.assign(value,{includeOptionalItems:$('#fqIncludeOptional').checked,invoiceSections:Object.fromEntries([...invoiceDetails.querySelectorAll('[data-invoice-section]')].map(input=>[input.dataset.invoiceSection,input.checked])),opening:$('#fqOpening').value.trim(),title:$('#fqDocumentTitle').value.trim()||'Pengajuan Barang',phone:$('#fqPhone').value.trim(),invoiceClosing:$('#fqInvoiceClosing').value.trim()});
+      Object.assign(value,{
+        invoiceSignatureMode:invoiceSignatureMode($('#fqInvoiceSignatureMode').value),
+        invoiceSignatureDrawing:$('#fqInvoiceSignatureDrawing').value,
+        includeOptionalItems:$('#fqIncludeOptional').checked,
+        invoiceSections:Object.fromEntries([...invoiceDetails.querySelectorAll('[data-invoice-section]')].map(input=>[input.dataset.invoiceSection,input.checked])),
+        opening:$('#fqOpening').value.trim(),title:$('#fqDocumentTitle').value.trim()||'Pengajuan Barang',
+        phone:$('#fqPhone').value.trim(),invoiceClosing:$('#fqInvoiceClosing').value.trim()
+      });
       return value;
     };
     const saveButton=$('#fqSave');
@@ -1576,6 +1683,7 @@ function installFinalDocumentEditors(){
       }
       updateCosts();
       updatePrintCount();
+      refreshInvoiceDrawing();
     };
     const restoreDraft=()=>{
       if(!modal.isConnected)return;
