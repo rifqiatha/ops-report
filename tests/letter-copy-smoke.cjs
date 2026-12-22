@@ -127,8 +127,75 @@ async function run(){
       assert.deepEqual(remaining.data[module].map(record=>record[0]),[id]);
       assert.deepEqual(get(remaining,key,id),preferences[key][id]);
     }
+    const requestRow=page.locator('#requestRows tr').filter({hasText:pb});
+    await requestRow.locator('[data-request-document]').click();
+    assert.equal(await page.locator('#requestInvoiceSection').evaluate(details=>details.open),false);
+    await page.locator('#finalRequestModal .close').click();
+    await page.locator('.nav[data-page="settings"]').click();
+    const png=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d');
+      ctx.fillText('QA',12,20);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.locator('input[data-signature="pelaksana"]').setInputFiles({
+      name:'signature-qa.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')
+    });
+    await page.locator('#preview-pelaksana img').waitFor();
+    await page.evaluate(()=>window.opsSaveState());
+    await page.locator('.nav[data-page="request"]').click();
+    await requestRow.locator('[data-request-invoice]').click();
+    const invoice=page.locator('#requestInvoiceSection');
+    assert.equal(await invoice.evaluate(details=>details.open),true);
+    await invoice.locator('summary').click();
+    assert.equal(await page.locator('#fqBankName').isVisible(),false);
+    await invoice.locator('summary').click();
+    await page.fill('#fqBankName','Bank QA');
+    await page.fill('#fqBankAccount','123456789');
+    await page.fill('#fqInvoiceNotes','Mohon sertakan nomor invoice.');
+    await page.fill('#fqPhone','0812000000');
+    await page.uncheck('[data-invoice-section="payment"]');
+    await page.click('#fqSave');
+    await page.evaluate(()=>window.opsSaveState());
+    assert.equal(get(await state(),pbKey,pb).invoiceSections.payment,false);
+    const [invoicePrint]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintInvoice')]);
+    await invoicePrint.locator('.invoice').waitFor();
+    assert.equal(await invoicePrint.locator('.invoice h1').innerText(),'INVOICE');
+    assert.match(await invoicePrint.locator('.invoice-meta').innerText(),/INV-QA-01/);
+    assert.equal(await invoicePrint.locator('[data-invoice-payment]').count(),0);
+    assert.match(await invoicePrint.locator('[data-invoice-notes]').innerText(),/Mohon sertakan/);
+    assert.match(await invoicePrint.locator('[data-invoice-contact]').innerText(),/0812000000/);
+    assert.match(await invoicePrint.locator('.invoice-amount').innerText(),/Rp\s*30\.000/);
+    assert.equal(await invoicePrint.locator('.invoice-signature img').getAttribute('src'),'data:image/png;base64,'+png);
+    const pdf=await invoicePrint.pdf({preferCSSPageSize:true,printBackground:true});
+    assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,1);
+    await invoicePrint.close();
+    await requestRow.locator('[data-request-invoice]').click();
+    assert.equal(await page.locator('[data-invoice-section="payment"]').isChecked(),false);
+    await page.check('[data-invoice-section="payment"]');
+    await page.locator('#fqItems [data-rq-qty]').first().fill('0');
+    await page.click('#fqPrintInvoice');
+    assert.equal(await page.locator('#finalRequestModal').isVisible(),true);
+    await page.locator('#fqItems [data-rq-qty]').first().fill('2');
+    await page.evaluate(()=>{
+      for(let index=2;index<=42;index++){
+        document.querySelector('#fqAdd').click();
+        const row=document.querySelector('#fqItems').lastElementChild;
+        row.querySelector('[data-rq-name]').value='Item pengujian '+index+' dengan nama panjang untuk menguji cetak lintas halaman';
+        row.querySelector('[data-rq-qty]').value='1';
+        row.querySelector('[data-rq-price]').value='1000';
+      }
+    });
+    const [longInvoice]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintInvoice')]);
+    await longInvoice.locator('.invoice').waitFor();
+    assert.equal(await longInvoice.locator('.invoice-table tbody tr').count(),42);
+    assert.match(await longInvoice.locator('[data-invoice-payment]').innerText(),/123456789/);
+    const longPdf=await longInvoice.pdf({preferCSSPageSize:true,printBackground:true});
+    assert.ok((longPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length>1);
+    await longInvoice.close();
+    assert.equal(get(await state(),pbKey,pb).items.length,1,'Printing a long draft does not change saved items');
     assert.deepEqual(errors,[]);
-    console.log('PASS: both letter copies keep items and colors, HEX clipboard/edit, new draft status, print without save, edit/delete after reversing rows, source untouched.');
+    console.log('PASS: letter copy and print, collapsible invoice, saved visibility, correct total, A4 PDF and signature uploaded in Settings.');
   }finally{await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

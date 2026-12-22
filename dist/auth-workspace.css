@@ -216,3 +216,17 @@
     #temperatureReportSettings .monthly-print-controls > * { width:100%; }
   }
 }
+
+@media screen {
+  #requestInvoiceSection > summary {
+    cursor:pointer; color:#214675; font-weight:700; padding:2px 0;
+  }
+  #requestInvoiceSection[open] > summary { margin-bottom:10px; }
+  #requestInvoiceSection .invoice-print-options {
+    min-width:0; display:flex; flex-wrap:wrap; gap:8px 14px;
+    margin:0; padding:7px 10px 9px; border:1px solid #d7e3f2; border-radius:8px;
+  }
+  #requestInvoiceSection .invoice-print-options legend { font-size:12px; font-weight:700; }
+  #requestInvoiceSection .invoice-print-options label { display:inline-flex; align-items:center; gap:5px; }
+  #requestInvoiceSection .invoice-print-options input { width:16px; height:16px; min-height:0; margin:0; }
+}
