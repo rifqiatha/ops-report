@@ -244,8 +244,56 @@ async function run(){
     assert.match(await hiddenInvoice.locator('.invoice').innerText(),/Bank QA/);
     assert.doesNotMatch(await hiddenInvoice.locator('.invoice').innerText(),/00123456789/);
     await hiddenInvoice.close();
+    await requestRow.locator('[data-request-invoice]').click();
+    const originalItem=page.locator('#fqItems tr').first();
+    assert.equal(await originalItem.locator('[data-rq-optional]').inputValue(),'main','Legacy items are main items');
+    const updateItem=async (row,name,price)=>{
+      await row.locator('[data-rq-name]').fill(name);
+      await row.locator('[data-rq-qty]').fill('1');
+      await row.locator('[data-rq-price]').fill(price);
+    };
+    await updateItem(originalItem,'Perangkat A','7550000');
+    for(const [name,price,isOptional] of [['Layanan B','800000',false],['Instalasi C','1000000',false],['Kabel tambahan','1110000',true],['Switch tambahan','850000',true]]){
+      await page.click(isOptional?'#fqAddOptional':'#fqAdd');
+      const row=page.locator('#fqItems tr').last();
+      assert.equal(await row.locator('[data-rq-optional]').inputValue(),isOptional?'optional':'main');
+      await updateItem(row,name,price);
+    }
+    assert.match(await page.locator('#fqCostSummary').innerText(),/9\.350\.000.*1\.960\.000.*11\.310\.000/);
+    await page.click('#fqSave');
+    await page.evaluate(()=>window.opsSaveState());
+    const proposalSaved=get(await state(),pbKey,pb);
+    assert.equal(proposalSaved.items.filter(item=>item.optional).length,2);
+    assert.equal(proposalSaved.includeOptionalItems,true);
+    const [both]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintInvoice')]);
+    assert.equal(await both.locator('[data-request-cost-item="optional"]').count(),2);
+    assert.match(await both.locator('[data-request-cost-subtotal="main"]').innerText(),/9\.350\.000/);
+    assert.match(await both.locator('[data-request-cost-subtotal="optional"]').innerText(),/1\.960\.000/);
+    assert.match(await both.locator('.invoice-amount').innerText(),/11\.310\.000/);
+    await both.close();
+    await requestRow.locator('[data-request-invoice]').click();
+    await page.uncheck('#fqIncludeOptional');
+    await page.click('#fqSave');
+    await page.evaluate(()=>window.opsSaveState());
+    assert.equal(get(await state(),pbKey,pb).includeOptionalItems,false);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>window.opsDatabaseReady);
+    await page.locator('.nav[data-page="request"]').click();
+    await requestRow.locator('[data-request-invoice]').click();
+    assert.equal(await page.locator('#fqIncludeOptional').isChecked(),false);
+    assert.equal(await page.locator('#fqItems [data-rq-optional] option:checked[value="optional"]').count(),2);
+    const [mainOnly]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintInvoice')]);
+    assert.equal(await mainOnly.locator('[data-request-cost-item="main"]').count(),3);
+    assert.equal(await mainOnly.locator('[data-request-cost-item="optional"]').count(),0);
+    assert.match(await mainOnly.locator('.invoice-amount').innerText(),/9\.350\.000/);
+    await mainOnly.close();
+    await requestRow.locator('[data-request-document]').click();
+    const [requestPrint]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintRequest')]);
+    assert.equal(await requestPrint.locator('[data-request-cost-item="optional"]').count(),2);
+    assert.match(await requestPrint.locator('.paper-table').innerText(),/11\.310\.000/);
+    await requestPrint.close();
     assert.deepEqual(errors,[]);
-    console.log('PASS: letter copy and print, automatic invoice number, compact dropdown, print options, bank number, colours, compact footer, and Settings signature.');
+    console.log('PASS: invoice and request printing, automatic invoice numbers, optional items and subtotals, saved inclusion preference after reload, print options, and Settings signature.');
   }finally{await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

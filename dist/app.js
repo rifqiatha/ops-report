@@ -1067,9 +1067,42 @@ function printRequestPaperUnified(value,total,colors){
   openPrintWindow('Pengajuan Barang',`<style>@page{size:A4 portrait;margin:30mm 30mm 30mm 40mm}body{padding-top:0!important}.paper-head{display:flex;justify-content:space-between;gap:12mm;margin:8mm 0 7mm}.paper-head p{margin:0}.paper-date{text-align:right;white-space:nowrap}.paper-table{width:100%!important;table-layout:fixed!important;margin:4mm 0 0!important}.paper-table th,.paper-table td{white-space:normal;overflow-wrap:anywhere}.paper-table th{background:${c.header}!important}.paper-table tbody tr:not(:last-child) td{background:${c.body}!important}.paper-table tbody tr:last-child td{background:${c.total}!important}.paper-table td:first-child{width:9%;text-align:center}.paper-table td:nth-child(2){width:46%}.paper-table td:nth-child(3){width:15%;text-align:center}.paper-table td:nth-child(4),.paper-table td:nth-child(5){width:15%;white-space:nowrap}.identity{display:grid;grid-template-columns:25mm 4mm auto;gap:0}.identity p{display:contents}.identity span{grid-column:1}.identity b{grid-column:2;font-weight:400}.identity em{grid-column:3;font-style:normal}.total-label{text-align:right}</style><h1 style="text-decoration:underline;margin:0">Pengajuan Barang</h1><div class="paper-head"><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p>${value.company?`<p>${esc(value.company)}</p>`:''}${value.address?`<p>${esc(value.address)}</p>`:''}</div><p class="paper-date">Jakarta, ${esc(dateText)}</p></div><p style="margin-top:6mm">${esc(value.opening||'Melalui surat ini saya :')}</p><div class="identity"><p><span>Nama</span><b>:</b><em>${esc(value.requester||'')}</em></p></div><p style="margin-top:6mm"><b>Keperluan:</b> ${esc(value.purpose||'-')}</p><table class="paper-table"><thead><tr><th style="width:9%">No</th><th style="width:46%">Barang / jasa</th><th style="width:15%">Jumlah</th><th style="width:15%">Harga satuan</th><th style="width:15%">Subtotal</th></tr></thead><tbody>${items}<tr><td colspan="4" class="total-label"><b>ESTIMASI TOTAL</b></td><td><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closingText)}</p><div class="signature">${esc(value.signatureLabel||'Pemohon')},<div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);
 }
 
-function printRequestPaperCustom(value,total,colors){
+const requestCurrency=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
+function requestCosts(items){
+  const costs={main:[],optional:[],mainTotal:0,optionalTotal:0,total:0,valid:true};
+  for(const item of items){
+    const quantityText=String(item.quantity??'').trim(), priceText=String(item.price??'').trim();
+    const quantity=quantityText?Number(quantityText.replace(',','.')):1;
+    const price=Number(priceText.replace(/\D/g,''))||0;
+    const amount=Math.round(quantity*price);
+    if(!Number.isFinite(quantity)||quantity<=0||!Number.isSafeInteger(amount)||
+       (priceText&&!/^(?:Rp\.?\s*)?(?:\d+|\d{1,3}(?:[., ]\d{3})+)$/i.test(priceText))){
+      costs.valid=false;
+      continue;
+    }
+    const group=item.optional===true?'optional':'main';
+    costs[group].push({...item,quantity:quantityText||'1',price,amount});
+    costs[group+'Total']+=amount;
+    costs.total+=amount;
+    if(!Number.isSafeInteger(costs.total))costs.valid=false;
+  }
+  return costs;
+}
+
+function requestCostRows(costs,format){
+  const grouped=costs.optional.length>0;
+  return [['main','Barang / jasa utama','Subtotal utama'],['optional','Barang / jasa opsional','Subtotal opsional']]
+    .filter(([group])=>costs[group].length)
+    .map(([group,label,subtotal])=>{
+      const rows=costs[group].map((item,index)=>`<tr data-request-cost-item="${group}"><td class="center">${index+1}</td><td>${esc(item.name)}</td><td class="center">${esc(item.quantity)} ${esc(item.unit)}</td><td>${format(item.price)}</td><td>${format(item.amount)}</td></tr>`).join('');
+      if(!grouped)return rows;
+      return `<tr class="request-cost-group"><th scope="row" colspan="5">${label}</th></tr>${rows}<tr class="request-cost-subtotal" data-request-cost-subtotal="${group}"><td colspan="4"><b>${subtotal}</b></td><td>${format(costs[group+'Total'])}</td></tr>`;
+    }).join('');
+}
+
+function printRequestPaperCustom(value,costs,colors){
   const money=amount=>`Rp${(Number(String(amount||'').replace(/[^\d]/g,''))||0).toLocaleString('id-ID')}`,date=new Date(`${value.date||''}T00:00:00`),dateText=Number.isNaN(date.getTime())?value.date:date.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'}),c={header:'#d9e2f3',body:'#ffffff',total:'#e2f0d9',...colors},title=value.title||'Pengajuan Barang';
-  const items=value.items.map((item,n)=>{const qty=Number(String(item.quantity).replace(',','.'))||1,price=Number(String(item.price).replace(/[^\d]/g,''))||0;return `<tr><td class="center">${n+1}</td><td>${esc(item.name)}</td><td class="center">${esc(item.quantity)} ${esc(item.unit)}</td><td>${money(price)}</td><td>${money(qty*price)}</td></tr>`}).join('');
+  const items=requestCostRows(costs,money),total=costs.total;
   openPrintWindow(title,`<style>@page{size:A4 portrait;margin:30mm 30mm 30mm 40mm}body{padding-top:0!important}.paper-head{display:flex;justify-content:space-between;gap:12mm;margin:8mm 0 7mm}.paper-head p{margin:0}.paper-date{text-align:right;white-space:nowrap}.paper-table{width:100%!important;table-layout:fixed!important;margin:4mm 0 0!important}.paper-table th,.paper-table td{white-space:normal;overflow-wrap:anywhere}.paper-table th{background:${c.header}!important}.paper-table tbody tr:not(:last-child) td{background:${c.body}!important}.paper-table tbody tr:last-child td{background:${c.total}!important}.paper-table td:first-child{width:9%;text-align:center}.paper-table td:nth-child(2){width:46%}.paper-table td:nth-child(3){width:15%;text-align:center}.paper-table td:nth-child(4),.paper-table td:nth-child(5){width:15%;white-space:nowrap}.identity{display:grid;grid-template-columns:25mm 4mm auto;gap:0}.identity p{display:contents}.identity span{grid-column:1}.identity b{grid-column:2;font-weight:400}.identity em{grid-column:3;font-style:normal}.total-label{text-align:right}</style><h1 style="text-decoration:underline;margin:0">${esc(title)}</h1><div class="paper-head"><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p>${value.company?`<p>${esc(value.company)}</p>`:''}${value.address?`<p>${esc(value.address)}</p>`:''}</div><p class="paper-date">Jakarta, ${esc(dateText)}</p></div><p style="margin-top:6mm">${esc(value.opening||'Melalui surat ini saya :')}</p><div class="identity"><p><span>Nama</span><b>:</b><em>${esc(value.requester||'')}</em></p><p><span>No. Telp</span><b>:</b><em>${esc(value.phone||'-')}</em></p></div><p style="margin-top:6mm"><b>Keperluan:</b> ${esc(value.purpose||'-')}</p><table class="paper-table"><thead><tr><th style="width:9%">No</th><th style="width:46%">Barang / jasa</th><th style="width:15%">Jumlah</th><th style="width:15%">Harga satuan</th><th style="width:15%">Subtotal</th></tr></thead><tbody>${items}<tr><td colspan="4" class="total-label"><b>ESTIMASI TOTAL</b></td><td><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closingText)}</p><div class="signature">${esc(value.signatureLabel||'Pemohon')},<div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);
 }
 
@@ -1089,19 +1122,14 @@ function printRequestInvoice(doc,header){
   const date=new Date(doc.date+'T00:00:00');
   const dateLabel=Number.isNaN(date.getTime())?'':date.toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'});
   const optional=doc.invoiceSections||{};
-  const quantityOf=item=>item.quantity?Number(String(item.quantity).replace(',','.')):1;
-  if((optional.items!==false||optional.total!==false)&&doc.items.some(item=>!Number.isFinite(quantityOf(item))||quantityOf(item)<=0)){
-    toast('Isi jumlah barang atau jasa dengan angka lebih dari nol sebelum mencetak invoice.');
+  const selected=doc.includeOptionalItems!==false?doc.items:doc.items.filter(item=>item.optional!==true);
+  const costs=requestCosts(selected);
+  if((optional.items!==false||optional.total!==false)&&(!costs.valid||!selected.length)){
+    toast(selected.length?'Periksa jumlah dan harga barang yang ditagihkan.':'Tambahkan barang utama atau sertakan item opsional sebelum mencetak invoice.');
     return null;
   }
-  const lines=doc.items.map(item=>{
-    const quantityText=String(item.quantity).trim();
-    const quantity=quantityOf(item);
-    const price=Number(String(item.price).replace(/\D/g,''))||0;
-    return {...item,quantity:quantityText||'1',price,amount:Math.round(quantity*price)};
-  });
-  const total=lines.reduce((sum,line)=>sum+line.amount,0);
-  const rows=lines.map((line,index)=>`<tr><td>${index+1}</td><td>${esc(line.name)}</td><td>${esc(line.quantity)} ${esc(line.unit)}</td><td>${rupiah.format(line.price)}</td><td>${rupiah.format(line.amount)}</td></tr>`).join('');
+  const total=costs.total;
+  const rows=requestCostRows(costs,value=>rupiah.format(value));
   let signature='';
   try{
     const source=JSON.parse(localStorage.getItem('ops-shared-signatures')||'{}')?.pelaksana;
@@ -1153,6 +1181,8 @@ function printRequestInvoice(doc,header){
     .invoice-table tr{break-inside:avoid}
     .invoice .invoice-table :is(th,td){border:0;border-bottom:1px solid #d3dbe3;text-align:left;padding:2.6mm 2.4mm!important}
     .invoice-table th{background:#dde7f0;color:#14243a}
+    .invoice .invoice-table .request-cost-group th{text-align:left}
+    .invoice-table .request-cost-subtotal td{background:#f1f4f7}
     .invoice-table :is(th,td):nth-last-child(-n+2){text-align:right}
     .invoice-summary{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
     .invoice-amount{grid-column:2;align-self:start;display:flex;justify-content:space-between;gap:2mm;border-top:1px solid #6d7b8b;padding-top:2mm;font-size:12pt}
@@ -1458,11 +1488,11 @@ function installFinalDocumentEditors(){
     // Title preferences retain identifiers of previously issued pengajuan after deletion.
     const code=isNew?nextLetterCode('PB',data.request,{...documents,...read('ops-request-titles')}):entry[0];
     const sourceCode=entry?.[0]||code,saved=documents[sourceCode]||{};
-    const doc={date:entry?.[1]?toInput(entry[1]):new Date().toISOString().slice(0,10),requester:'Rifqi Muhammad Athallah',recipient:'Manajer terkait',company:'',address:'',purpose:entry?.[4]||'',closingText:'Demikian pengajuan ini dibuat untuk diproses dan disetujui.',signatureLabel:'Pemohon',invoiceNumber:'',bankAccount:'',bankName:'',bankHolder:'',invoiceNotes:'',invoiceSections:{},items:[{name:entry?.[2]||'',quantity:'1',unit:'pcs',price:'0'}],...saved};
+    const doc={date:entry?.[1]?toInput(entry[1]):new Date().toISOString().slice(0,10),requester:'Rifqi Muhammad Athallah',recipient:'Manajer terkait',company:'',address:'',purpose:entry?.[4]||'',closingText:'Demikian pengajuan ini dibuat untuk diproses dan disetujui.',signatureLabel:'Pemohon',invoiceNumber:'',bankAccount:'',bankName:'',bankHolder:'',invoiceNotes:'',invoiceSections:{},includeOptionalItems:true,items:[{name:entry?.[2]||'',quantity:'1',unit:'pcs',price:'0'}],...saved};
     doc.invoiceNumber=(!isNew&&String(doc.invoiceNumber||'').trim())||'INV-'+code;
     if(!Array.isArray(doc.items)||!doc.items.length)doc.items=[{name:'',quantity:'1',unit:'pcs',price:'0'}];closeModal('finalRequestModal');
-    const row=(item,n)=>`<tr><td>${n+1}</td><td><input data-rq-name value="${esc(item.name)}"></td><td><input data-rq-qty value="${esc(item.quantity)}"></td><td><input data-rq-unit value="${esc(item.unit)}"></td><td><input data-rq-price value="${esc(item.price)}"></td><td><button type="button" class="remove-item">Hapus</button></td></tr>`;
-    document.body.insertAdjacentHTML('beforeend',`<div id="finalRequestModal" class="modal request-doc-modal"><div class="modal-card"><button class="close" type="button">×</button><p class="eyebrow">PENGAJUAN BARANG & INVOICE</p><h3>${isNew?'Buat pengajuan barang':esc(code)}</h3><div class="request-doc-grid"><label>Tanggal pengajuan<input type="date" id="fqDate" value="${esc(doc.date)}"></label><label>Pemohon / penandatangan<input id="fqRequester" value="${esc(doc.requester)}"></label><label>Kepada Yth.<input id="fqRecipient" value="${esc(doc.recipient)}"></label><label>Perusahaan / instansi<input id="fqCompany" value="${esc(doc.company)}"></label><label class="full">Alamat penerima<input id="fqAddress" value="${esc(doc.address)}"></label><label class="full">Keperluan<textarea id="fqPurpose" rows="2">${esc(doc.purpose)}</textarea></label><label class="full">Teks penutup<textarea id="fqClosing" rows="2">${esc(doc.closingText)}</textarea></label><label>Label tanda tangan<input id="fqSignatureLabel" value="${esc(doc.signatureLabel)}"></label><label>Nomor invoice (otomatis)<input id="fqInvoiceNumber" value="${esc(doc.invoiceNumber)}" readonly></label><label>Nomor rekening<input id="fqBankAccount" value="${esc(doc.bankAccount)}"></label><label>Nama bank<input id="fqBankName" value="${esc(doc.bankName)}"></label><label>Atas nama rekening<input id="fqBankHolder" value="${esc(doc.bankHolder)}"></label><label class="full">Catatan pembayaran<textarea id="fqInvoiceNotes" rows="3">${esc(doc.invoiceNotes)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian barang / jasa</b><small>Tambahkan semua item dalam satu pengajuan.</small></div><button type="button" class="outline" id="fqAdd">+ Tambah item</button></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Barang / jasa</th><th>Jumlah</th><th>Satuan</th><th>Harga satuan</th><th></th></tr></thead><tbody id="fqItems">${doc.items.map(row).join('')}</tbody></table></div></section><div class="request-doc-actions"><button type="button" class="outline" id="fqSave">Simpan</button><button type="button" class="outline" id="fqPrintRequest">Cetak pengajuan</button><button type="button" class="primary" id="fqPrintInvoice">Cetak invoice</button></div></div></div>`);
+    const row=(item,n)=>`<tr><td>${n+1}</td><td><input data-rq-name value="${esc(item.name)}"></td><td><input data-rq-qty value="${esc(item.quantity)}"></td><td><input data-rq-unit value="${esc(item.unit)}"></td><td><input data-rq-price aria-label="Harga satuan" value="${esc(item.price)}"></td><td><select data-rq-optional aria-label="Jenis item"><option value="main">Utama</option><option value="optional" ${item.optional===true?'selected':''}>Opsional</option></select></td><td><button type="button" class="remove-item">Hapus</button></td></tr>`;
+    document.body.insertAdjacentHTML('beforeend',`<div id="finalRequestModal" class="modal request-doc-modal"><div class="modal-card"><button class="close" type="button">×</button><p class="eyebrow">PENGAJUAN BARANG & INVOICE</p><h3>${isNew?'Buat pengajuan barang':esc(code)}</h3><div class="request-doc-grid"><label>Tanggal pengajuan<input type="date" id="fqDate" value="${esc(doc.date)}"></label><label>Pemohon / penandatangan<input id="fqRequester" value="${esc(doc.requester)}"></label><label>Kepada Yth.<input id="fqRecipient" value="${esc(doc.recipient)}"></label><label>Perusahaan / instansi<input id="fqCompany" value="${esc(doc.company)}"></label><label class="full">Alamat penerima<input id="fqAddress" value="${esc(doc.address)}"></label><label class="full">Keperluan<textarea id="fqPurpose" rows="2">${esc(doc.purpose)}</textarea></label><label class="full">Teks penutup<textarea id="fqClosing" rows="2">${esc(doc.closingText)}</textarea></label><label>Label tanda tangan<input id="fqSignatureLabel" value="${esc(doc.signatureLabel)}"></label><label>Nomor invoice (otomatis)<input id="fqInvoiceNumber" value="${esc(doc.invoiceNumber)}" readonly></label><label>Nomor rekening<input id="fqBankAccount" value="${esc(doc.bankAccount)}"></label><label>Nama bank<input id="fqBankName" value="${esc(doc.bankName)}"></label><label>Atas nama rekening<input id="fqBankHolder" value="${esc(doc.bankHolder)}"></label><label class="full">Catatan pembayaran<textarea id="fqInvoiceNotes" rows="3">${esc(doc.invoiceNotes)}</textarea></label></div><section class="reimbursement-items"><div class="reimbursement-items-header"><div><b>Rincian barang / jasa</b><small>Tambahkan semua item dalam satu pengajuan.</small></div><div class="request-item-buttons"><button type="button" class="outline" id="fqAdd">+ Item utama</button><button type="button" class="outline" id="fqAddOptional">+ Item opsional</button></div></div><div class="table-wrap"><table><thead><tr><th>No.</th><th>Barang / jasa</th><th>Jumlah</th><th>Satuan</th><th>Harga satuan</th><th>Jenis</th><th scope="col">Aksi</th></tr></thead><tbody id="fqItems">${doc.items.map(row).join('')}</tbody></table></div><p id="fqCostSummary" aria-live="polite"></p></section><div class="request-doc-actions"><button type="button" class="outline" id="fqSave">Simpan</button><button type="button" class="outline" id="fqPrintRequest">Cetak pengajuan</button><button type="button" class="primary" id="fqPrintInvoice">Cetak invoice</button></div></div></div>`);
     const modal=$('#finalRequestModal'),close=()=>closeModal('finalRequestModal');modal.querySelector('.close').onclick=close;modal.onclick=e=>{if(e.target===modal)close()};
     modal.dataset.sourceCode=sourceCode;
     if(copy)modal.querySelector('h3').textContent=`Salinan pengajuan ${sourceCode}`;
@@ -1475,6 +1505,7 @@ function installFinalDocumentEditors(){
       total:'Total tagihan',notes:'Catatan',contact:'Kontak',signature:'Nama dan tanda tangan'
     };
     invoiceDetails.insertAdjacentHTML('beforeend',`<details class="full invoice-print-dropdown"><summary><span>Bagian yang dicetak</span><span data-invoice-count></span></summary><fieldset class="invoice-print-options"><legend class="invoice-visually-hidden">Pilih bagian yang dicetak</legend>${Object.entries(sectionOptions).map(([key,label])=>`<label><input type="checkbox" data-invoice-section="${key}" ${doc.invoiceSections?.[key]!==false?'checked':''}> ${label}</label>`).join('')}</fieldset></details>`);
+    invoiceDetails.insertAdjacentHTML('beforeend',`<label class="full invoice-optional-choice"><input type="checkbox" id="fqIncludeOptional" ${doc.includeOptionalItems!==false?'checked':''}> Sertakan item opsional dalam tagihan invoice</label>`);
     const printDropdown=invoiceDetails.querySelector('.invoice-print-dropdown');
     const printCheckboxes=[...printDropdown.querySelectorAll('input')];
     const updatePrintCount=()=>{
@@ -1497,20 +1528,20 @@ function installFinalDocumentEditors(){
     let legacyInvoiceHeaders={};try{legacyInvoiceHeaders=JSON.parse(localStorage.getItem('ops-request-invoice-headers')||'{}')[sourceCode]||{}}catch{}const titleStorage='ops-request-titles',phoneStorage='ops-request-phones',requestTitle=(read(titleStorage)[sourceCode]||'Pengajuan Barang'),requestPhone=(read(phoneStorage)[sourceCode]??legacyInvoiceHeaders.phone??'');requestGrid.insertAdjacentHTML('afterbegin',`<label>Judul dokumen<input id="fqDocumentTitle" value="${esc(requestTitle)}" placeholder="Contoh: Pengajuan Barang"></label><label>Nomor telepon / WhatsApp<input id="fqPhone" value="${esc(requestPhone)}" placeholder="Contoh: 0812 3456 7890"></label>`);const saveRequestTitle=()=>{const titles=read(titleStorage);titles[code]=$('#fqDocumentTitle').value.trim()||'Pengajuan Barang';localStorage.setItem(titleStorage,JSON.stringify(titles));return titles[code]},saveRequestPhone=()=>{const phones=read(phoneStorage);phones[code]=$('#fqPhone').value.trim();localStorage.setItem(phoneStorage,JSON.stringify(phones));return phones[code]};
     const readColors=mountLetterColors(requestGrid,'rq',requestPaperColors(sourceCode));
     const saveRequestColors=()=>{const all=read('ops-request-table-colors');all[code]=readColors();write('ops-request-table-colors',all);};
-    const collect=()=>({date:$('#fqDate').value,requester:$('#fqRequester').value.trim(),recipient:$('#fqRecipient').value.trim(),company:$('#fqCompany').value.trim(),address:$('#fqAddress').value.trim(),purpose:$('#fqPurpose').value.trim(),closingText:$('#fqClosing').value.trim(),signatureLabel:$('#fqSignatureLabel').value.trim(),invoiceNumber:$('#fqInvoiceNumber').value.trim(),bankAccount:$('#fqBankAccount').value.trim(),bankName:$('#fqBankName').value.trim(),bankHolder:$('#fqBankHolder').value.trim(),invoiceNotes:$('#fqInvoiceNotes').value.trim(),items:[...$('#fqItems').rows].map(r=>({name:r.querySelector('[data-rq-name]').value.trim(),quantity:r.querySelector('[data-rq-qty]').value.trim(),unit:r.querySelector('[data-rq-unit]').value.trim(),price:r.querySelector('[data-rq-price]').value.trim()})).filter(i=>i.name)});
+    const collect=()=>({date:$('#fqDate').value,requester:$('#fqRequester').value.trim(),recipient:$('#fqRecipient').value.trim(),company:$('#fqCompany').value.trim(),address:$('#fqAddress').value.trim(),purpose:$('#fqPurpose').value.trim(),closingText:$('#fqClosing').value.trim(),signatureLabel:$('#fqSignatureLabel').value.trim(),invoiceNumber:$('#fqInvoiceNumber').value.trim(),bankAccount:$('#fqBankAccount').value.trim(),bankName:$('#fqBankName').value.trim(),bankHolder:$('#fqBankHolder').value.trim(),invoiceNotes:$('#fqInvoiceNotes').value.trim(),items:[...$('#fqItems').rows].map(r=>({name:r.querySelector('[data-rq-name]').value.trim(),quantity:r.querySelector('[data-rq-qty]').value.trim(),unit:r.querySelector('[data-rq-unit]').value.trim(),price:r.querySelector('[data-rq-price]').value.trim(),...(r.querySelector('[data-rq-optional]').value==='optional'?{optional:true}:{})})).filter(i=>i.name)});
     const draft=()=>{
       const value=collect();
       if(!value.items.length){toast('Tambahkan minimal satu barang atau jasa.');return null;}
-      const total=value.items.reduce((sum,item)=>sum+(Number(String(item.price).replace(/[^\d]/g,''))||0)*(Number(String(item.quantity).replace(',','.'))||1),0);
-      Object.assign(value,{invoiceSections:Object.fromEntries([...invoiceDetails.querySelectorAll('[data-invoice-section]')].map(input=>[input.dataset.invoiceSection,input.checked])),opening:$('#fqOpening').value.trim(),title:$('#fqDocumentTitle').value.trim()||'Pengajuan Barang',phone:$('#fqPhone').value.trim(),invoiceClosing:$('#fqInvoiceClosing').value.trim()});
-      return {value,total};
+      Object.assign(value,{includeOptionalItems:$('#fqIncludeOptional').checked,invoiceSections:Object.fromEntries([...invoiceDetails.querySelectorAll('[data-invoice-section]')].map(input=>[input.dataset.invoiceSection,input.checked])),opening:$('#fqOpening').value.trim(),title:$('#fqDocumentTitle').value.trim()||'Pengajuan Barang',phone:$('#fqPhone').value.trim(),invoiceClosing:$('#fqInvoiceClosing').value.trim()});
+      return value;
     };
     const save=()=>{
-      const result=draft();
-      if(!result)return;
+      const value=draft();
+      if(!value)return;
+      if(!requestCosts(value.items).valid)return toast('Periksa jumlah dan harga barang sebelum menyimpan.');
       const idx=data.request.findIndex(record=>record[0]===code);
       if((isNew&&idx>=0)||(!isNew&&idx<0))return toast('Pengajuan sudah berubah. Buka kembali formulir.');
-      const {value}=result,summary=value.items.length===1?value.items[0].name:`${value.items.length} item pengajuan`;
+      const summary=value.items.length===1?value.items[0].name:`${value.items.length} item pengajuan`;
       const record=[code,dateText(value.date),summary,`${value.items.length} item`,value.purpose,isNew?'Menunggu':data.request[idx][5]||'Menunggu'];
       if(isNew){
         data.request.unshift(record);
@@ -1527,15 +1558,43 @@ function installFinalDocumentEditors(){
       persist();render();
       window.opsSaveState().then(()=>toast('Pengajuan dan rincian item tersimpan.')).catch(()=>{});
     };
-    $('#fqAdd').onclick=()=>$('#fqItems').insertAdjacentHTML('beforeend',row({name:'',quantity:'1',unit:'pcs',price:'0'},$('#fqItems').rows.length));$('#fqItems').onclick=e=>{const b=e.target.closest('.remove-item');if(b){b.closest('tr').remove();[...$('#fqItems').rows].forEach((r,n)=>r.cells[0].textContent=n+1)}};$('#fqSave').onclick=save;
+    const updateCosts=()=>{
+      const view=$('#fqCostSummary');
+      const {items}=collect();
+      const costs=requestCosts(items);
+      view.textContent=costs.valid
+        ?`Utama ${requestCurrency.format(costs.mainTotal)} ? Opsional ${requestCurrency.format(costs.optionalTotal)} ? Estimasi total ${requestCurrency.format(costs.total)}`
+        :'Periksa jumlah dan harga barang.';
+    };
+    const addItem=optional=>{
+      const items=$('#fqItems');
+      items.insertAdjacentHTML('beforeend',row({name:'',quantity:'1',unit:'pcs',price:'0',optional},items.rows.length));
+      items.lastElementChild.querySelector('[data-rq-name]').focus();
+      updateCosts();
+    };
+    $('#fqAdd').onclick=()=>addItem(false);
+    $('#fqAddOptional').onclick=()=>addItem(true);
+    $('#fqItems').addEventListener('input',updateCosts);
+    $('#fqItems').addEventListener('change',updateCosts);
+    $('#fqItems').onclick=event=>{
+      const remove=event.target.closest('.remove-item');
+      if(!remove)return;
+      remove.closest('tr').remove();
+      [...$('#fqItems').rows].forEach((item,index)=>item.cells[0].textContent=index+1);
+      updateCosts();
+    };
+    updateCosts();
+    $('#fqSave').onclick=save;
     $('#fqPrintRequest').onclick=()=>{
-      const result=draft();
-      if(result){printRequestPaperCustom(result.value,result.total,readColors());close();}
+      const value=draft();
+      if(!value)return;
+      const costs=requestCosts(value.items);
+      if(!costs.valid)return toast('Periksa jumlah dan harga barang sebelum mencetak.');
+      printRequestPaperCustom(value,costs,readColors());close();
     };
     $('#fqPrintInvoice').onclick=()=>{
-      const result=draft();
-      if(!result)return;
-      if(printRequestInvoice(result.value,modal.readInvoiceHeader?.()||{}))close();
+      const value=draft();
+      if(value&&printRequestInvoice(value,modal.readInvoiceHeader?.()||{}))close();
     };
   };
   const modules=[
