@@ -17,6 +17,9 @@
     return result;
   }
   function mergeRows(current, incoming, baseline, label='data') {
+      if (label === 'request' && [current,incoming,baseline].every(rows=>rows.every(row=>typeof row[0]==='string'&&row[0].trim()))) {
+        return mergeRequestRows(current,incoming,baseline);
+      }
       const before = new Map(baseline.map(row => [signature(row), row]));
       const after = new Map(incoming.map(row => [signature(row), row]));
       const live = new Map(current.map(row => [signature(row), row]));
@@ -39,6 +42,50 @@
         live.delete(key);
       }
       return ordered.concat([...live.values()]);
+  }
+  function mergeRequestRows(current,incoming,baseline) {
+    const index=rows=>{
+      const result=new Map();
+      for(const row of rows){
+        const code=row[0];
+        if(!result.has(code))result.set(code,[]);
+        result.get(code).push(row);
+      }
+      return result;
+    };
+    const before=index(baseline),after=index(incoming),live=index(current);
+    const same=(left,right)=>signature(left)===signature(right);
+    const conflict=code=>{
+      const error=new Error(`Pengajuan ${code} sudah berubah pada bagian yang sama. Muat ulang daftar sebelum menyimpan lagi.`);
+      error.status=409;
+      throw error;
+    };
+    for(const code of new Set([...before.keys(),...after.keys()])){
+      const previous=before.get(code)||[], edit=after.get(code)||[], server=live.get(code)||[];
+      if(same(previous,edit)||same(server,edit))continue;
+      if(previous.length>1||edit.length>1||server.length>1)conflict(code);
+      if(same(previous,server)){
+        if(edit.length)live.set(code,edit);
+        else live.delete(code);
+        continue;
+      }
+      // A deletion or two new records with the same number require review.
+      if(!previous.length||!edit.length||!server.length)conflict(code);
+      const [original]=previous,[local]=edit,[remote]=server;
+      const row=[...remote];
+      // Item description and quantity form a single summary. Status can change independently.
+      const groups=[[1],[2,3],[4],[5]];
+      for(let i=6;i<Math.max(original.length,local.length,remote.length);i++)groups.push([i]);
+      for(const fields of groups){
+        const values=(record)=>fields.map(i=>record[i]);
+        const originalValues=values(original), localValues=values(local), remoteValues=values(remote);
+        if(same(originalValues,localValues))continue;
+        if(!same(originalValues,remoteValues)&&!same(localValues,remoteValues))conflict(code);
+        for(const field of fields)row[field]=local[field];
+      }
+      live.set(code,[row]);
+    }
+    return [...new Set([...after.keys(),...live.keys()])].flatMap(code=>live.get(code)||[]);
   }
   function dateKey(value) {
     if (value instanceof Date) return `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;

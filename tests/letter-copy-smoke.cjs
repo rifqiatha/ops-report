@@ -374,6 +374,19 @@ async function run(){
     await requestRow.locator('[data-copy-letter]').click();
     assert.equal(await signatureMode.inputValue(),'draw');
     assert.equal(await page.locator('#fqInvoiceSignatureDrawing').inputValue(),'','A copied invoice does not reuse a hand-drawn signature');
+    await page.locator('#finalRequestModal .close').click();
+    await requestRow.locator('[data-request-document]').click();
+    const beforeStatus=(await state()).data.request;
+    const nextStatus=beforeStatus[0][5]==='Disetujui'?'Menunggu':'Disetujui';
+    await state({baseData:{request:beforeStatus},data:{request:beforeStatus.map(row=>row[0]===pb?[...row.slice(0,5),nextStatus]:row)}});
+    await page.fill('#fqPurpose','Rincian diperbarui dari tab lama');
+    await page.click('#fqSave');
+    await page.getByRole('status').filter({hasText:'Pengajuan tersimpan di server'}).waitFor();
+    const simultaneous=await state();
+    assert.equal(simultaneous.data.request[0][5],nextStatus);
+    assert.equal(get(simultaneous,pbKey,pb).purpose,'Rincian diperbarui dari tab lama');
+    await page.waitForFunction(status=>document.querySelector('#request .erp-monitor-stats b:last-of-type')
+      &&[...document.querySelectorAll('#request .erp-monitor-stats b')].at(-1).textContent===(status==='Disetujui'?'1':'0'),nextStatus);
     assert.deepEqual(errors,[]);
     console.log('PASS: invoice and request PDFs, A4 amounts, draft recovery, optional items, Settings and wet signatures, and a hand-drawn signature saved and printed after reload.');
   }finally{await browser.close();}
