@@ -1052,7 +1052,7 @@ function printReimbursementLetterPaperAdjusted(value,total,colors){
   const header=safeColor(colors?.header,'#d9e2f3'),body=safeColor(colors?.body,'#ffffff'),totalColor=safeColor(colors?.total,'#e2f0d9');
   const date=new Date(`${value.letterDate||''}T00:00:00`),dateText=Number.isNaN(date.getTime())?value.letterDate:date.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'});
   const items=value.items.map((item,n)=>`<tr><td class="center no-col">${n+1}</td><td class="name-col">${esc(item.name)}</td><td class="center quantity-col">${esc(item.quantity||'-')}</td><td class="price-col">${money(item.amount)}</td></tr>`).join('');
-  openPrintWindow('Surat Permohonan Reimbursement',`<style>@page{size:A4 portrait;margin:30mm 30mm 30mm 40mm}body{padding-top:0!important}.rb-print-table{width:100%!important;max-width:100%;table-layout:fixed!important;margin:4mm 0 0!important}.rb-print-table th,.rb-print-table td{white-space:normal;overflow-wrap:anywhere}.rb-print-table th{background:${header}!important}.rb-print-table tbody tr:not(:last-child) td{background:${body}!important}.rb-print-table tbody tr:last-child td{background:${totalColor}!important}.rb-print-table .no-col{width:9%;text-align:center}.rb-print-table .name-col{width:48%}.rb-print-table .quantity-col{width:18%;text-align:center}.rb-print-table .price-col{width:25%;white-space:nowrap}.rb-print-table .total-label{text-align:right}.rb-letter-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12mm;margin:8mm 0 7mm}.rb-letter-head p{margin:0}.rb-letter-date{text-align:right;white-space:nowrap}.rb-identity{display:grid;grid-template-columns:25mm 4mm auto;gap:0;max-width:130mm}.rb-identity p{display:contents}.rb-identity span{grid-column:1}.rb-identity b{grid-column:2;font-weight:400}.rb-identity em{grid-column:3;font-style:normal}</style><h1 style="text-decoration:underline;margin:0">Surat Permohonan Reimbursement</h1><div class="rb-letter-head"><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p></div><p class="rb-letter-date">${esc(value.city||'Jakarta')}, ${esc(dateText)}</p></div><p style="margin-top:6mm">Melalui surat ini saya :</p><div class="rb-identity"><p><span>Nama</span><b>:</b><em>${esc(value.requester)}</em></p><p><span>Jabatan</span><b>:</b><em>${esc(value.position)}</em></p></div><p style="margin-top:6mm">Sehubungan dengan kebutuhan kantor, dibawah ini rincian harganya :</p><table class="rb-print-table"><thead><tr><th style="width:9%">No</th><th style="width:48%">Nama</th><th style="width:18%">Jumlah</th><th style="width:25%">Harga</th></tr></thead><tbody>${items}<tr><td colspan="3" class="total-label"><b>TOTAL HARGA</b></td><td class="price-col"><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closing)}</p><div class="signature">${esc(value.signLabel||'Hormat Kami,')}<br><b>${esc(value.position)}</b><div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);
+  openPrintWindow('Surat Permohonan Reimbursement',`<style>@page{size:A4 portrait;margin:22mm 18mm}body{padding-top:0!important}.rb-print-table{width:100%!important;max-width:100%;table-layout:fixed!important;margin:4mm 0 0!important}.rb-print-table th,.rb-print-table td{white-space:normal;overflow-wrap:anywhere}.rb-print-table th{background:${header}!important}.rb-print-table tbody tr:not(:last-child) td{background:${body}!important}.rb-print-table tbody tr:last-child td{background:${totalColor}!important}.rb-print-table .no-col{width:9%;text-align:center}.rb-print-table .name-col{width:48%}.rb-print-table .quantity-col{width:18%;text-align:center}.rb-print-table .price-col{width:25%;white-space:nowrap;overflow-wrap:normal;text-align:right;font-size:9pt;font-variant-numeric:tabular-nums}.rb-print-table .total-label{text-align:right}.rb-letter-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12mm;margin:8mm 0 7mm}.rb-letter-head p{margin:0}.rb-letter-date{text-align:right;white-space:nowrap}.rb-identity{display:grid;grid-template-columns:25mm 4mm auto;gap:0;max-width:130mm}.rb-identity p{display:contents}.rb-identity span{grid-column:1}.rb-identity b{grid-column:2;font-weight:400}.rb-identity em{grid-column:3;font-style:normal}</style><h1 style="text-decoration:underline;margin:0">Surat Permohonan Reimbursement</h1><div class="rb-letter-head"><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p></div><p class="rb-letter-date">${esc(value.city||'Jakarta')}, ${esc(dateText)}</p></div><p style="margin-top:6mm">Melalui surat ini saya :</p><div class="rb-identity"><p><span>Nama</span><b>:</b><em>${esc(value.requester)}</em></p><p><span>Jabatan</span><b>:</b><em>${esc(value.position)}</em></p></div><p style="margin-top:6mm">Sehubungan dengan kebutuhan kantor, dibawah ini rincian harganya :</p><table class="rb-print-table"><thead><tr><th style="width:9%">No</th><th style="width:48%">Nama</th><th style="width:18%">Jumlah</th><th style="width:25%">Harga</th></tr></thead><tbody>${items}<tr><td colspan="3" class="total-label"><b>TOTAL HARGA</b></td><td class="price-col"><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closing)}</p><div class="signature">${esc(value.signLabel||'Hormat Kami,')}<br><b>${esc(value.position)}</b><div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);
 }
 
 function requestPaperColors(code){try{return{header:'#d9e2f3',body:'#ffffff',total:'#e2f0d9',...(JSON.parse(localStorage.getItem('ops-request-table-colors')||'{}')[code]||{})}}catch{return{header:'#d9e2f3',body:'#ffffff',total:'#e2f0d9'}}}
@@ -1091,19 +1091,19 @@ function requestCosts(items){
 
 function requestCostRows(costs,format){
   const grouped=costs.optional.length>0;
-  return [['main','Barang / jasa utama','Subtotal utama'],['optional','Barang / jasa opsional','Subtotal opsional']]
+  return [['main','A. Barang / jasa utama','Subtotal A'],['optional','B. Barang / jasa opsional','Subtotal B']]
     .filter(([group])=>costs[group].length)
     .map(([group,label,subtotal])=>{
-      const rows=costs[group].map((item,index)=>`<tr data-request-cost-item="${group}"><td class="center">${index+1}</td><td>${esc(item.name)}</td><td class="center">${esc(item.quantity)} ${esc(item.unit)}</td><td>${format(item.price)}</td><td>${format(item.amount)}</td></tr>`).join('');
+      const rows=costs[group].map((item,index)=>`<tr data-request-cost-item="${group}"><td class="center">${index+1}</td><td>${esc(item.name)}</td><td class="center">${esc(item.quantity)} ${esc(item.unit)}</td><td class="request-money">${format(item.price)}</td><td class="request-money">${format(item.amount)}</td></tr>`).join('');
       if(!grouped)return rows;
-      return `<tr class="request-cost-group"><th scope="row" colspan="5">${label}</th></tr>${rows}<tr class="request-cost-subtotal" data-request-cost-subtotal="${group}"><td colspan="4"><b>${subtotal}</b></td><td>${format(costs[group+'Total'])}</td></tr>`;
+      return `<tr class="request-cost-group"><th scope="row" colspan="5">${label}</th></tr>${rows}<tr class="request-cost-subtotal" data-request-cost-subtotal="${group}"><td colspan="4"><b>${subtotal}</b></td><td class="request-money">${format(costs[group+'Total'])}</td></tr>`;
     }).join('');
 }
 
 function printRequestPaperCustom(value,costs,colors){
-  const money=amount=>`Rp${(Number(String(amount||'').replace(/[^\d]/g,''))||0).toLocaleString('id-ID')}`,date=new Date(`${value.date||''}T00:00:00`),dateText=Number.isNaN(date.getTime())?value.date:date.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'}),c={header:'#d9e2f3',body:'#ffffff',total:'#e2f0d9',...colors},title=value.title||'Pengajuan Barang';
+  const money=amount=>requestCurrency.format(amount),date=new Date(`${value.date||''}T00:00:00`),dateText=Number.isNaN(date.getTime())?value.date:date.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'}),c={header:'#d9e2f3',body:'#ffffff',total:'#e2f0d9',...colors},title=value.title||'Pengajuan Barang';
   const items=requestCostRows(costs,money),total=costs.total;
-  openPrintWindow(title,`<style>@page{size:A4 portrait;margin:30mm 30mm 30mm 40mm}body{padding-top:0!important}.paper-head{display:flex;justify-content:space-between;gap:12mm;margin:8mm 0 7mm}.paper-head p{margin:0}.paper-date{text-align:right;white-space:nowrap}.paper-table{width:100%!important;table-layout:fixed!important;margin:4mm 0 0!important}.paper-table th,.paper-table td{white-space:normal;overflow-wrap:anywhere}.paper-table th{background:${c.header}!important}.paper-table tbody tr:not(:last-child) td{background:${c.body}!important}.paper-table tbody tr:last-child td{background:${c.total}!important}.paper-table td:first-child{width:9%;text-align:center}.paper-table td:nth-child(2){width:46%}.paper-table td:nth-child(3){width:15%;text-align:center}.paper-table td:nth-child(4),.paper-table td:nth-child(5){width:15%;white-space:nowrap}.identity{display:grid;grid-template-columns:25mm 4mm auto;gap:0}.identity p{display:contents}.identity span{grid-column:1}.identity b{grid-column:2;font-weight:400}.identity em{grid-column:3;font-style:normal}.total-label{text-align:right}</style><h1 style="text-decoration:underline;margin:0">${esc(title)}</h1><div class="paper-head"><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p>${value.company?`<p>${esc(value.company)}</p>`:''}${value.address?`<p>${esc(value.address)}</p>`:''}</div><p class="paper-date">Jakarta, ${esc(dateText)}</p></div><p style="margin-top:6mm">${esc(value.opening||'Melalui surat ini saya :')}</p><div class="identity"><p><span>Nama</span><b>:</b><em>${esc(value.requester||'')}</em></p><p><span>No. Telp</span><b>:</b><em>${esc(value.phone||'-')}</em></p></div><p style="margin-top:6mm"><b>Keperluan:</b> ${esc(value.purpose||'-')}</p><table class="paper-table"><thead><tr><th style="width:9%">No</th><th style="width:46%">Barang / jasa</th><th style="width:15%">Jumlah</th><th style="width:15%">Harga satuan</th><th style="width:15%">Subtotal</th></tr></thead><tbody>${items}<tr><td colspan="4" class="total-label"><b>ESTIMASI TOTAL</b></td><td><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closingText)}</p><div class="signature">${esc(value.signatureLabel||'Pemohon')},<div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);
+  return openPrintWindow(esc(title),`<style>@page{size:A4 portrait;margin:22mm 18mm}body{padding-top:0!important}.paper-head{display:flex;justify-content:space-between;gap:12mm;margin:8mm 0 7mm}.paper-head p{margin:0}.paper-date{text-align:right;white-space:nowrap}.paper-table{width:100%!important;table-layout:fixed!important;margin:4mm 0 0!important}.paper-table th,.paper-table td{white-space:normal;overflow-wrap:anywhere}.paper-table th{background:${c.header}!important}.paper-table tbody tr:not(:last-child) td{background:${c.body}!important}.paper-table tbody tr:last-child td{background:${c.total}!important}.paper-table .request-money{white-space:nowrap;overflow-wrap:normal;text-align:right;font-size:9pt;font-variant-numeric:tabular-nums}.paper-table .request-cost-group th{text-align:left}.paper-table .request-cost-subtotal td{background:${c.header}!important}.paper-table thead{display:table-header-group}.paper-table tr{break-inside:avoid}.identity{display:grid;grid-template-columns:25mm 4mm auto;gap:0}.identity p{display:contents}.identity span{grid-column:1}.identity b{grid-column:2;font-weight:400}.identity em{grid-column:3;font-style:normal}.total-label{text-align:right}</style><h1 style="text-decoration:underline;margin:0">${esc(title)}</h1><div class="paper-head"><div><p>Kepada Yth.</p><p><b>${esc(value.recipient||'Manajer terkait')}</b></p>${value.company?`<p>${esc(value.company)}</p>`:''}${value.address?`<p>${esc(value.address)}</p>`:''}</div><p class="paper-date">Jakarta, ${esc(dateText)}</p></div><p style="margin-top:6mm">${esc(value.opening||'Melalui surat ini saya :')}</p><div class="identity"><p><span>Nama</span><b>:</b><em>${esc(value.requester||'')}</em></p><p><span>No. Telp</span><b>:</b><em>${esc(value.phone||'-')}</em></p></div><p style="margin-top:6mm"><b>Keperluan:</b> ${esc(value.purpose||'-')}</p><table class="paper-table"><colgroup><col style="width:7%"><col style="width:37%"><col style="width:12%"><col style="width:22%"><col style="width:22%"></colgroup><thead><tr><th>No.</th><th>Barang / jasa</th><th>Jumlah</th><th>Harga satuan</th><th>Total harga</th></tr></thead><tbody>${items}<tr><td colspan="4" class="total-label"><b>${costs.optional.length?'TOTAL':'SUBTOTAL'}</b></td><td class="request-money"><b>${money(total)}</b></td></tr></tbody></table><p style="margin-top:7mm">${esc(value.closingText)}</p><div class="signature">${esc(value.signatureLabel||'Pemohon')},<div class="signature-space"></div><b>${esc(value.requester)}</b></div>`);
 }
 
 function printInvoicePaper(doc,h,total,colors){
@@ -1183,6 +1183,7 @@ function printRequestInvoice(doc,header){
     .invoice-table th{background:#dde7f0;color:#14243a}
     .invoice .invoice-table .request-cost-group th{text-align:left}
     .invoice-table .request-cost-subtotal td{background:#f1f4f7}
+    .invoice .invoice-table .request-money{white-space:nowrap;overflow-wrap:normal;text-align:right;font-size:9pt;font-variant-numeric:tabular-nums}
     .invoice-table :is(th,td):nth-last-child(-n+2){text-align:right}
     .invoice-summary{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
     .invoice-amount{grid-column:2;align-self:start;display:flex;justify-content:space-between;gap:2mm;border-top:1px solid #6d7b8b;padding-top:2mm;font-size:12pt}
@@ -1528,19 +1529,89 @@ function installFinalDocumentEditors(){
     let legacyInvoiceHeaders={};try{legacyInvoiceHeaders=JSON.parse(localStorage.getItem('ops-request-invoice-headers')||'{}')[sourceCode]||{}}catch{}const titleStorage='ops-request-titles',phoneStorage='ops-request-phones',requestTitle=(read(titleStorage)[sourceCode]||'Pengajuan Barang'),requestPhone=(read(phoneStorage)[sourceCode]??legacyInvoiceHeaders.phone??'');requestGrid.insertAdjacentHTML('afterbegin',`<label>Judul dokumen<input id="fqDocumentTitle" value="${esc(requestTitle)}" placeholder="Contoh: Pengajuan Barang"></label><label>Nomor telepon / WhatsApp<input id="fqPhone" value="${esc(requestPhone)}" placeholder="Contoh: 0812 3456 7890"></label>`);const saveRequestTitle=()=>{const titles=read(titleStorage);titles[code]=$('#fqDocumentTitle').value.trim()||'Pengajuan Barang';localStorage.setItem(titleStorage,JSON.stringify(titles));return titles[code]},saveRequestPhone=()=>{const phones=read(phoneStorage);phones[code]=$('#fqPhone').value.trim();localStorage.setItem(phoneStorage,JSON.stringify(phones));return phones[code]};
     const readColors=mountLetterColors(requestGrid,'rq',requestPaperColors(sourceCode));
     const saveRequestColors=()=>{const all=read('ops-request-table-colors');all[code]=readColors();write('ops-request-table-colors',all);};
-    const collect=()=>({date:$('#fqDate').value,requester:$('#fqRequester').value.trim(),recipient:$('#fqRecipient').value.trim(),company:$('#fqCompany').value.trim(),address:$('#fqAddress').value.trim(),purpose:$('#fqPurpose').value.trim(),closingText:$('#fqClosing').value.trim(),signatureLabel:$('#fqSignatureLabel').value.trim(),invoiceNumber:$('#fqInvoiceNumber').value.trim(),bankAccount:$('#fqBankAccount').value.trim(),bankName:$('#fqBankName').value.trim(),bankHolder:$('#fqBankHolder').value.trim(),invoiceNotes:$('#fqInvoiceNotes').value.trim(),items:[...$('#fqItems').rows].map(r=>({name:r.querySelector('[data-rq-name]').value.trim(),quantity:r.querySelector('[data-rq-qty]').value.trim(),unit:r.querySelector('[data-rq-unit]').value.trim(),price:r.querySelector('[data-rq-price]').value.trim(),...(r.querySelector('[data-rq-optional]').value==='optional'?{optional:true}:{})})).filter(i=>i.name)});
+    const readItems=()=>[...$('#fqItems').rows].map(r=>({name:r.querySelector('[data-rq-name]').value.trim(),quantity:r.querySelector('[data-rq-qty]').value.trim(),unit:r.querySelector('[data-rq-unit]').value.trim(),price:r.querySelector('[data-rq-price]').value.trim(),...(r.querySelector('[data-rq-optional]').value==='optional'?{optional:true}:{})}));
+    const collect=()=>({date:$('#fqDate').value,requester:$('#fqRequester').value.trim(),recipient:$('#fqRecipient').value.trim(),company:$('#fqCompany').value.trim(),address:$('#fqAddress').value.trim(),purpose:$('#fqPurpose').value.trim(),closingText:$('#fqClosing').value.trim(),signatureLabel:$('#fqSignatureLabel').value.trim(),invoiceNumber:$('#fqInvoiceNumber').value.trim(),bankAccount:$('#fqBankAccount').value.trim(),bankName:$('#fqBankName').value.trim(),bankHolder:$('#fqBankHolder').value.trim(),invoiceNotes:$('#fqInvoiceNotes').value.trim(),items:readItems().filter(item=>item.name)});
     const draft=()=>{
       const value=collect();
       if(!value.items.length){toast('Tambahkan minimal satu barang atau jasa.');return null;}
       Object.assign(value,{includeOptionalItems:$('#fqIncludeOptional').checked,invoiceSections:Object.fromEntries([...invoiceDetails.querySelectorAll('[data-invoice-section]')].map(input=>[input.dataset.invoiceSection,input.checked])),opening:$('#fqOpening').value.trim(),title:$('#fqDocumentTitle').value.trim()||'Pengajuan Barang',phone:$('#fqPhone').value.trim(),invoiceClosing:$('#fqInvoiceClosing').value.trim()});
       return value;
     };
-    const save=()=>{
+    const saveButton=$('#fqSave');
+    const draftStatus=document.createElement('p');
+    draftStatus.className='request-save-status';
+    draftStatus.setAttribute('role','status');
+    modal.querySelector('.request-doc-actions').before(draftStatus);
+    const discardDraft=document.createElement('button');
+    discardDraft.type='button';
+    discardDraft.className='outline';
+    discardDraft.textContent='Buang draf lokal';
+    discardDraft.hidden=true;
+    saveButton.before(discardDraft);
+    let username='';
+    try{username=JSON.parse(localStorage.getItem('ops-report-session')||'null')?.username||'';}catch{}
+    const draftPrefix='opsReport.requestDraft.v1:'+encodeURIComponent(username)+':';
+    let draftKey=draftPrefix+(copy?'copy:'+sourceCode:isNew?'new':code);
+    const draftFields=()=>[...modal.querySelectorAll('input[id]:not([readonly]),textarea[id],select[id],[data-ih],[data-invoice-section]')];
+    const fieldKey=field=>field.id||field.dataset.ih||field.dataset.invoiceSection;
+    const draftSnapshot=()=>JSON.stringify({
+      items:readItems(),fields:Object.fromEntries(draftFields().map(field=>[fieldKey(field),field.type==='checkbox'?field.checked:field.value]))
+    });
+    const keepDraft=()=>{
+      try{localStorage.setItem(draftKey,draftSnapshot());return true;}
+      catch{return false;}
+    };
+    const markDraft=()=>{
+      const retained=keepDraft();
+      discardDraft.hidden=!retained;
+      draftStatus.textContent=retained?'Draf tersimpan di browser. Klik Simpan untuk mengirim ke server.':'Draf tidak dapat disimpan di browser. Biarkan formulir terbuka hingga penyimpanan berhasil.';
+    };
+    let initialDraft;
+    const populateDraft=cached=>{
+      $('#fqItems').innerHTML=cached.items.map(row).join('');
+      for(const field of draftFields()){
+        const value=cached.fields[fieldKey(field)];
+        if(field.type==='checkbox'&&typeof value==='boolean')field.checked=value;
+        else if(typeof value==='string')field.value=value;
+      }
+      updateCosts();
+      updatePrintCount();
+    };
+    const restoreDraft=()=>{
+      if(!modal.isConnected)return;
+      initialDraft=JSON.parse(draftSnapshot());
+      try{
+        const cached=JSON.parse(localStorage.getItem(draftKey)||'null');
+        if(!cached||!Array.isArray(cached.items)||!cached.fields)return;
+        populateDraft(cached);
+        discardDraft.hidden=false;
+        draftStatus.textContent='Draf dari browser dipulihkan. Klik Simpan untuk mengirim ke server.';
+      }catch{}
+    };
+    // The existing invoice-header installer attaches its inputs in a microtask.
+    setTimeout(restoreDraft,0);
+    discardDraft.onclick=()=>{
+      if(!initialDraft||!confirm('Buang draf di browser dan kembalikan isian awal formulir?'))return;
+      try{localStorage.removeItem(draftKey);}catch{return toast('Draf belum dapat dibuang.');}
+      populateDraft(initialDraft);
+      discardDraft.hidden=true;
+      draftStatus.textContent='Isian awal formulir dipulihkan.';
+    };
+    modal.addEventListener('input',markDraft);
+    modal.addEventListener('change',markDraft);
+    const save=async()=>{
+      if(saveButton.disabled)return;
+      markDraft();
       const value=draft();
       if(!value)return;
       if(!requestCosts(value.items).valid)return toast('Periksa jumlah dan harga barang sebelum menyimpan.');
       const idx=data.request.findIndex(record=>record[0]===code);
       if((isNew&&idx>=0)||(!isNew&&idx<0))return toast('Pengajuan sudah berubah. Buka kembali formulir.');
+      const submitted=draftSnapshot(), submittedKey=draftKey;
+      saveButton.disabled=true;
+      discardDraft.disabled=true;
+      draftStatus.textContent='Menyimpan ke server…';
+      try{
       const summary=value.items.length===1?value.items[0].name:`${value.items.length} item pengajuan`;
       const record=[code,dateText(value.date),summary,`${value.items.length} item`,value.purpose,isNew?'Menunggu':data.request[idx][5]||'Menunggu'];
       if(isNew){
@@ -1556,7 +1627,18 @@ function installFinalDocumentEditors(){
         write('ops-request-invoice-headers',headers);
       }
       persist();render();
-      window.opsSaveState().then(()=>toast('Pengajuan dan rincian item tersimpan.')).catch(()=>{});
+      await window.opsSaveState();
+      const stillEditing=modal.isConnected&&draftSnapshot()!==submitted;
+      try{localStorage.removeItem(submittedKey);}catch{}
+      initialDraft=JSON.parse(submitted);
+      draftKey=draftPrefix+code;
+      if(stillEditing)markDraft();
+      else{discardDraft.hidden=true;draftStatus.textContent='Pengajuan tersimpan di server.';}
+      toast('Pengajuan dan rincian item tersimpan.');
+      }catch(error){
+        const retained=keepDraft();
+        draftStatus.textContent=(retained?'Draf masih tersimpan di browser. ':'')+'Server belum menyimpan. '+error.message;
+      }finally{saveButton.disabled=false;discardDraft.disabled=false;}
     };
     const updateCosts=()=>{
       const view=$('#fqCostSummary');
@@ -1571,6 +1653,7 @@ function installFinalDocumentEditors(){
       items.insertAdjacentHTML('beforeend',row({name:'',quantity:'1',unit:'pcs',price:'0',optional},items.rows.length));
       items.lastElementChild.querySelector('[data-rq-name]').focus();
       updateCosts();
+      markDraft();
     };
     $('#fqAdd').onclick=()=>addItem(false);
     $('#fqAddOptional').onclick=()=>addItem(true);
@@ -1582,6 +1665,7 @@ function installFinalDocumentEditors(){
       remove.closest('tr').remove();
       [...$('#fqItems').rows].forEach((item,index)=>item.cells[0].textContent=index+1);
       updateCosts();
+      markDraft();
     };
     updateCosts();
     $('#fqSave').onclick=save;
@@ -1590,11 +1674,14 @@ function installFinalDocumentEditors(){
       if(!value)return;
       const costs=requestCosts(value.items);
       if(!costs.valid)return toast('Periksa jumlah dan harga barang sebelum mencetak.');
-      printRequestPaperCustom(value,costs,readColors());close();
+      if(initialDraft&&draftSnapshot()!==JSON.stringify(initialDraft))markDraft();
+      if(printRequestPaperCustom(value,costs,readColors()))close();
     };
     $('#fqPrintInvoice').onclick=()=>{
       const value=draft();
-      if(value&&printRequestInvoice(value,modal.readInvoiceHeader?.()||{}))close();
+      if(!value)return;
+      if(initialDraft&&draftSnapshot()!==JSON.stringify(initialDraft))markDraft();
+      if(printRequestInvoice(value,modal.readInvoiceHeader?.()||{}))close();
     };
   };
   const modules=[
@@ -2809,6 +2896,20 @@ function installServerDatabaseBridge(){
         }
       }else baseline=sent;
       baselinePreferences=result.preferences||preferences;
+      for(const [key,value] of Object.entries(baselinePreferences)){
+        if(!window.opsDataIntegrity.isRequestDocumentPreference(key))continue;
+        const local=localStorage.getItem(key);
+        if(local===(preferences[key]??null)){originalSetItem.call(localStorage,key,value);continue;}
+        if(local===null)continue;
+        try{
+          const pending=window.opsDataIntegrity.mergePreferences({[key]:value},{[key]:local},preferences);
+          originalSetItem.call(localStorage,key,pending[key]);
+        }catch{
+          // Do not advance the merge base for a conflicting edit still pending in this tab.
+          if(Object.hasOwn(preferences,key))baselinePreferences[key]=preferences[key];
+          else delete baselinePreferences[key];
+        }
+      }
       const savedNotes=baselinePreferences[overtimeNotesKey];
       if(savedNotes!==undefined&&localStorage.getItem(overtimeNotesKey)===(preferences[overtimeNotesKey]??null)){
         originalSetItem.call(localStorage,overtimeNotesKey,savedNotes);

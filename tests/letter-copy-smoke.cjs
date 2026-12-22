@@ -78,6 +78,10 @@ async function run(){
       const [popup]=await Promise.all([page.waitForEvent('popup'),page.locator(module==='reimburse'?'#rbPrint':'#fqPrintRequest').click()]);
       assert.match(await popup.locator('body').innerText(),module==='reimburse'?/Galon QA/:/Kabel QA/);
       assert.match(await popup.content(),/#123abc/i);
+      if(module==='request'){
+        assert.match(await popup.locator('.paper-table').innerText(),/SUBTOTAL\s+Rp\s*30\.000/);
+        assert.doesNotMatch(await popup.locator('.paper-table').innerText(),/ESTIMASI TOTAL/);
+      }
       await popup.close();
       await page.evaluate(()=>window.opsSaveState());
       assert.equal((await state()).data[module].length,1,'printing a draft does not save it');
@@ -128,6 +132,12 @@ async function run(){
       assert.deepEqual(remaining.data[module].map(record=>record[0]),[id]);
       assert.deepEqual(get(remaining,key,id),preferences[key][id]);
     }
+    const discardRequestDraft=async()=>{
+      const discard=page.getByRole('button',{name:'Buang draf lokal'});
+      await discard.waitFor();
+      page.once('dialog',dialog=>dialog.accept());
+      await discard.click();
+    };
     const requestRow=page.locator('#requestRows tr').filter({hasText:pb});
     await requestRow.locator('[data-request-document]').click();
     assert.equal(await page.locator('#requestInvoiceSection').evaluate(details=>details.open),false);
@@ -232,6 +242,7 @@ async function run(){
     await longInvoice.close();
     assert.equal(get(await state(),pbKey,pb).items.length,1,'Printing a long draft does not change saved items');
     await requestRow.locator('[data-request-invoice]').click();
+    await discardRequestDraft();
     await chooseParts();
     await page.check('[data-invoice-section="payment"]');
     for(const section of ['title','number','date','recipient','bankAccount','items','total','notes','contact','signature']){
@@ -245,6 +256,7 @@ async function run(){
     assert.doesNotMatch(await hiddenInvoice.locator('.invoice').innerText(),/00123456789/);
     await hiddenInvoice.close();
     await requestRow.locator('[data-request-invoice]').click();
+    await discardRequestDraft();
     const originalItem=page.locator('#fqItems tr').first();
     assert.equal(await originalItem.locator('[data-rq-optional]').inputValue(),'main','Legacy items are main items');
     const updateItem=async (row,name,price)=>{
@@ -260,6 +272,20 @@ async function run(){
       await updateItem(row,name,price);
     }
     assert.match(await page.locator('#fqCostSummary').innerText(),/9\.350\.000.*1\.960\.000.*11\.310\.000/);
+    const stateRoute='**/api/state';
+    await page.route(stateRoute,route=>route.request().method()==='POST'
+      ?route.fulfill({status:503,json:{ok:false,error:'Simulasi simpan gagal'}}):route.continue());
+    await page.click('#fqSave');
+    await page.getByRole('status').filter({hasText:'Server belum menyimpan'}).waitFor();
+    assert.equal(get(await state(),pbKey,pb).items.length,1);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>window.opsDatabaseReady);
+    await page.locator('.nav[data-page="request"]').click();
+    await requestRow.locator('[data-request-invoice]').click();
+    await page.getByRole('status').filter({hasText:'Draf dari browser dipulihkan'}).waitFor();
+    assert.equal(await page.locator('#fqItems tr').count(),5);
+    assert.equal(await page.locator('#fqItems tr').last().locator('[data-rq-price]').inputValue(),'850000');
+    await page.unroute(stateRoute);
     await page.click('#fqSave');
     await page.evaluate(()=>window.opsSaveState());
     const proposalSaved=get(await state(),pbKey,pb);
@@ -290,10 +316,20 @@ async function run(){
     await requestRow.locator('[data-request-document]').click();
     const [requestPrint]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintRequest')]);
     assert.equal(await requestPrint.locator('[data-request-cost-item="optional"]').count(),2);
-    assert.match(await requestPrint.locator('.paper-table').innerText(),/11\.310\.000/);
+    await requestPrint.setViewportSize({width:658,height:900});
+    await requestPrint.emulateMedia({media:'print'});
+    const printedTable=requestPrint.locator('.paper-table');
+    assert.match(await printedTable.innerText(),/Subtotal A[\s\S]*Subtotal B[\s\S]*11\.310\.000/);
+    const overflow=await printedTable.locator('.request-money').evaluateAll(cells=>cells.filter(cell=>{
+      const range=document.createRange();
+      range.selectNodeContents(cell);
+      const text=range.getBoundingClientRect(),box=cell.getBoundingClientRect();
+      return text.left<box.left||text.right>box.right||range.getClientRects().length>1&&text.height>22;
+    }).map(cell=>cell.textContent));
+    assert.deepEqual(overflow,[],'Printed Rupiah amounts fit their A4 cells');
     await requestPrint.close();
     assert.deepEqual(errors,[]);
-    console.log('PASS: invoice and request printing, automatic invoice numbers, optional items and subtotals, saved inclusion preference after reload, print options, and Settings signature.');
+    console.log('PASS: invoice and request PDFs, A4 Rupiah widths, subtotals, draft recovery after failed save and reload, optional items, and Settings signature.');
   }finally{await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

@@ -54,6 +54,13 @@ let browser;
   assert.equal((await request({data:{},preferences:{'ops-test-two':'b'},basePreferences:preferenceBase})).status,200);
   assert.equal((await request()).body.preferences['ops-test-one'],'a','independent preference edits retained');
   assert.equal((await request({data:{},preferences:{'ops-test-one':'stale'},basePreferences:preferenceBase})).status,409);
+  const requestPref='ops-request-final';
+  const common=(await request()).body.preferences;
+  const editRequest=docs=>request({data:{},preferences:{[requestPref]:JSON.stringify(docs)},basePreferences:common});
+  assert.equal((await editRequest({'PB-A':{purpose:'A'}})).status,200);
+  assert.equal((await editRequest({'PB-B':{purpose:'B'}})).status,200,'Different documents merge');
+  assert.deepEqual(JSON.parse((await request()).body.preferences[requestPref]),{'PB-A':{purpose:'A'},'PB-B':{purpose:'B'}});
+  assert.equal((await editRequest({'PB-A':{purpose:'stale'}})).status,409,'Same document keeps conflict protection');
   const uploadAttachment = async(name,content) => {
     const response=await fetch(`${url}/api/attachments`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({module:'work',name,content:Buffer.from(content).toString('base64')})});
     assert.equal(response.status,200);return (await response.json()).item;

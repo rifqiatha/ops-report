@@ -84,9 +84,21 @@
     for (const [key, value] of Object.entries(submitted)) {
       if (baseline && value === baseline[key]) continue;
       if (baseline && current[key] !== baseline[key] && current[key] !== value) {
-        const error = new Error('Pengaturan sudah berubah di perangkat lain. Muat ulang sebelum mengubah pengaturan yang sama.');
-        error.status = 409;
-        throw error;
+        if (isRequestDocumentPreference(key)) {
+          const before = parseDocuments(baseline[key]);
+          const incoming = parseDocuments(value);
+          const live = parseDocuments(current[key]);
+          const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+          for (const id of new Set([...Object.keys(before), ...Object.keys(incoming)])) {
+            if (same(before[id],incoming[id])) continue;
+            if (!same(before[id],live[id]) && !same(incoming[id],live[id])) throw preferenceConflict();
+            if (Object.hasOwn(incoming,id)) Object.defineProperty(live,id,{value:incoming[id],enumerable:true,configurable:true,writable:true});
+            else delete live[id];
+          }
+          merged[key] = JSON.stringify(live);
+          continue;
+        }
+        throw preferenceConflict();
       }
       if (key === 'ops-reimbursement-letter' && current[key] !== value) {
         const saved = parseDocuments(current[key]);
@@ -102,6 +114,14 @@
     }
     return merged;
   }
+  function isRequestDocumentPreference(key) {
+    return /^ops-request-(?:final|openings|invoice-closings|invoice-headers|titles|phones|table-colors)$/.test(key);
+  }
+  function preferenceConflict() {
+    const error = new Error('Pengaturan sudah berubah di perangkat lain. Muat ulang sebelum mengubah pengaturan yang sama.');
+    error.status = 409;
+    return error;
+  }
   function parseDocuments(value) {
     try {
       const documents = JSON.parse(value);
@@ -115,7 +135,7 @@
       return name && !/^\d+\s+item reimbursement$/i.test(name);
     });
   }
-  const api = { mergeRows, mergeState, mergePreferences, mergeAttendance, dateKey };
+  const api = { mergeRows, mergeState, mergePreferences, mergeAttendance, dateKey, isRequestDocumentPreference };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.opsDataIntegrity = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

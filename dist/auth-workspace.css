@@ -246,4 +246,7 @@
   #finalRequestModal .request-item-buttons { display:flex; flex-wrap:wrap; gap:6px; }
   #finalRequestModal [data-rq-optional] { min-width:88px; font-size:12px; }
   #fqCostSummary { margin:8px 0 0; font-size:12px; color:#425572; }
+  #finalRequestModal .request-save-status { margin:10px 0 2px; color:#334f70; font-size:12px; }
+  #finalRequestModal .request-save-status:empty { display:none; }
+  #finalRequestModal .request-doc-actions button[hidden] { display:none!important; }
 }
