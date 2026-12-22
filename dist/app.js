@@ -223,7 +223,7 @@ queueMicrotask(installReimbursementPrint);
 function installRoomSpecificTemperatureUploads(){const defaults={R610:{selector:'#scanTemperaturePhoto input',room:'R.610 Kaca',label:'foto alat ukur R.610 Kaca'},L5:{selector:'#uploadLantai5 input',room:'Lantai 5',label:'data digital Lantai 5'}};const loader=()=>new Promise((resolve,reject)=>{if(window.Tesseract)return resolve(window.Tesseract);const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';script.onload=()=>resolve(window.Tesseract);script.onerror=()=>reject(new Error('OCR tidak tersedia'));document.head.appendChild(script)});const parse=text=>{const values=(text.match(/\d+(?:[.,]\d+)?/g)||[]).map(value=>Number(value.replace(',','.'))),temp=values.find(value=>value>=15&&value<=45),humidity=[...values].reverse().find(value=>value>=30&&value<=100),clock=text.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);return{temp:temp===undefined?'':String(temp),humidity:humidity===undefined?'':String(humidity),time:clock?`${clock[1].padStart(2,'0')}:${clock[2]}`:''}};const today=()=>{const date=new Date();return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`};Object.values(defaults).forEach(config=>{const input=$(config.selector);if(!input||input.dataset.bound)return;input.dataset.bound='1';input.onchange=async()=>{const file=input.files?.[0];if(!file)return;const preview=URL.createObjectURL(file);try{toast(`Membaca ${config.label}…`);const OCR=await loader(),result=await OCR.recognize(file,'eng'),found=parse(result.data.text);modal('server');const form=$('#formFields'),date=form.querySelector('input[type="date"]'),time=form.querySelector('input[type="time"]'),room=form.querySelector('select'),numbers=form.querySelectorAll('input[type="number"]');date.value=today();if(found.time)time.value=found.time;room.value=config.room;if(found.temp)numbers[0].value=found.temp;if(found.humidity)numbers[1].value=found.humidity;form.insertAdjacentHTML('beforeend',`<div class="ocr-review"><img src="${preview}" alt="Bukti ${config.label}"><div><b>Draf ${config.room}</b><p>Suhu: ${found.temp||'belum terbaca'} °C · Kelembaban: ${found.humidity||'belum terbaca'} %</p><small>Pastikan angka dan tanggal sudah benar sebelum menyimpan. Screenshot grafik dapat disimpan sebagai bukti, tetapi nilai grafik yang tidak tertulis perlu diperiksa manual.</small></div></div>`);toast(`Draf ${config.room} siap diperiksa.`)}catch(error){toast(`File ${config.label} sudah dipilih. Isi nilai secara manual bila OCR tidak dapat membacanya.`);console.warn(error)}finally{input.value=''}}})}
 queueMicrotask(installRoomSpecificTemperatureUploads);
 
-function openPrintWindow(title,html){const win=open('','_blank');if(!win){toast('Izinkan pop-up browser untuk mencetak.');return null}win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>@page{size:A4 portrait;margin:15mm}*{box-sizing:border-box}body{margin:0;color:#111;font:10pt Arial,sans-serif}h1{font-size:16pt;margin:0 0 4mm;text-align:center}p{margin:0 0 3mm}table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:5mm}th,td{border:1px solid #444;padding:2.2mm;text-align:left;vertical-align:middle}th{background:#e9edf2;text-align:center;font-weight:700}.center{text-align:center}.signature{width:64mm;margin:14mm 0 0 auto;text-align:center}.signature-space{height:20mm}.signature img{max-width:44mm;max-height:17mm;object-fit:contain;display:block;margin:0 auto 2mm}.muted{color:#52627d;font-size:8.5pt}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${html}</body></html>`);win.document.close();win.onafterprint=()=>setTimeout(()=>win.close(),120);setTimeout(()=>win.print(),350);return win}
+function openPrintWindow(title,html,{allowPrintColors=false}={}){const win=open('','_blank');if(!win){toast('Izinkan pop-up browser untuk mencetak.');return null}win.document.write(`<!doctype html><html${allowPrintColors?' data-allow-print-colors':''}><head><meta charset="utf-8"><title>${title}</title><style>@page{size:A4 portrait;margin:15mm}*{box-sizing:border-box}body{margin:0;color:#111;font:10pt Arial,sans-serif}h1{font-size:16pt;margin:0 0 4mm;text-align:center}p{margin:0 0 3mm}table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:5mm}th,td{border:1px solid #444;padding:2.2mm;text-align:left;vertical-align:middle}th{background:#e9edf2;text-align:center;font-weight:700}.center{text-align:center}.signature{width:64mm;margin:14mm 0 0 auto;text-align:center}.signature-space{height:20mm}.signature img{max-width:44mm;max-height:17mm;object-fit:contain;display:block;margin:0 auto 2mm}.muted{color:#52627d;font-size:8.5pt}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${html}</body></html>`);win.document.close();win.onafterprint=()=>setTimeout(()=>win.close(),120);setTimeout(()=>win.print(),350);return win}
 
 function cleanServerActionToolbar(){const section=$('#server'),title=section?.querySelector('.section-title');if(!section||!title||title.dataset.cleaned)return;title.dataset.cleaned='1';const actionHost=title.lastElementChild;actionHost.className='server-actions';actionHost.innerHTML='<button type="button" class="outline" id="printServerReport">Cetak pemeriksaan</button><label class="outline photo-import" id="scanTemperaturePhoto">Unggah foto R.610 Kaca<input type="file" accept="image/*" capture="environment" hidden></label><label class="outline photo-import" id="uploadLantai5">Impor data digital Lantai 5<input type="file" accept="image/*" hidden></label><button type="button" class="primary add">Catat pemeriksaan</button>';actionHost.querySelector('.add').onclick=()=>modal('server');const print=()=>{const rows=data.server.map(row=>`<tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td class="center">${esc(row[2])}</td><td class="center">${esc(row[3])}</td><td class="center">${esc(row[4])}</td><td class="center">${esc(row[5])}</td><td class="center">${paraf(row[6])}</td></tr>`).join('');openPrintWindow('Pengecekan Suhu Server',`<h1>Pengecekan Suhu Server</h1><p class="center muted">Lantai 5 dan R.610 Kaca · Dicetak: ${new Date().toLocaleDateString('id-ID')}</p><table><thead><tr><th>Tanggal</th><th>Ruangan</th><th>Jam</th><th>Suhu</th><th>Kelembaban</th><th>Keterangan</th><th>Paraf</th></tr></thead><tbody>${rows}</tbody></table>`)};$('#printServerReport').onclick=print}
 /* The final server-module initializer below owns this setup.  A delayed timer
@@ -397,7 +397,7 @@ function installSignaturePropagation(){
   // All document print flows call this helper; insert the saved executor
   // signature into their dedicated signature space before the print window opens.
   const baseOpenPrintWindow=openPrintWindow;
-  openPrintWindow=(title,html)=>{
+  openPrintWindow=(title,html,options)=>{
     const assets=readAssets();
     const signed=assets.pelaksana
       ?html.replace(/<div class="signature-space"><\/div>/g,`<div class="signature-space">${image(assets.pelaksana,'Tanda tangan pelaksana')}</div>`)
@@ -406,7 +406,7 @@ function installSignaturePropagation(){
     // Dokumen lama dapat masih membawa label kategori dari cache/Spreadsheet.
     // Bersihkan tepat sebelum cetak agar Absensi, Lemburan, dan dokumen lain
     // selalu memakai alasan singkat yang sama.
-    return baseOpenPrintWindow(title,printSizing+sanitizeCalendarPrintMarkup(signed));
+    return baseOpenPrintWindow(title,printSizing+sanitizeCalendarPrintMarkup(signed),options);
   };
   refresh();
 }
@@ -555,7 +555,7 @@ function installMonochromePrinting(){
       const printStyle='<style>@media print{*{color:#000!important;text-shadow:none!important;box-shadow:none!important}html,body,table,thead,tbody,tr,th,td,.weekend td,.holiday-row td,.leave-row td{background:#fff!important;background-image:none!important}th{font-weight:700!important;border-color:#000!important}table,th,td{border-color:#000!important}img{filter:grayscale(100%) contrast(180%)!important}.status,.badge{border-color:#000!important;background:#fff!important}.attendance-weekend td,.attendance-public-holiday td{color:#000!important;background:#ff1f1f!important}.attendance-leave td{background:#fff200!important}}</style>';
       let html=parts.join('');
       // The temperature form deliberately uses editable status colours.
-      if(html.includes('data-allow-print-colors'))return write(html);
+      if(/<html\b[^>]*\bdata-allow-print-colors(?=[\s=>])/i.test(html))return write(html);
       html=html.includes('</head>')?html.replace('</head>',printStyle+'</head>'):printStyle+html;
       return write(html);
     };
@@ -1090,7 +1090,7 @@ function printRequestInvoice(doc,header){
   const dateLabel=Number.isNaN(date.getTime())?'':date.toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'});
   const optional=doc.invoiceSections||{};
   const quantityOf=item=>item.quantity?Number(String(item.quantity).replace(',','.')):1;
-  if(doc.items.some(item=>!Number.isFinite(quantityOf(item))||quantityOf(item)<=0)){
+  if((optional.items!==false||optional.total!==false)&&doc.items.some(item=>!Number.isFinite(quantityOf(item))||quantityOf(item)<=0)){
     toast('Isi jumlah barang atau jasa dengan angka lebih dari nol sebelum mencetak invoice.');
     return null;
   }
@@ -1110,22 +1110,44 @@ function printRequestInvoice(doc,header){
     }
   }catch{}
   const bits=(...values)=>values.filter(Boolean).map(value=>`<p>${esc(value)}</p>`).join('');
-  const payment=optional.payment!==false&&(doc.bankName||doc.bankAccount||doc.bankHolder)
-    ?`<section data-invoice-payment><h2>Pembayaran</h2>${bits(doc.bankName,doc.bankAccount,doc.bankHolder)}</section>`:'';
-  const notes=optional.notes!==false&&(doc.invoiceNotes||doc.invoiceClosing)
+  const show=key=>optional[key]!==false;
+  const paymentDetails=[
+    [doc.bankName,'Bank'],
+    [show('bankAccount')?doc.bankAccount:'','Nomor rekening'],
+    [doc.bankHolder,'Atas nama']
+  ].filter(([value])=>value).map(([value,label])=>`<p><b>${label}</b> <span>${esc(value)}</span></p>`).join('');
+  const payment=show('payment')&&paymentDetails
+    ?`<section data-invoice-payment><h2>Pembayaran</h2>${paymentDetails}</section>`:'';
+  const recipient=show('recipient')
+    ?`<section data-invoice-recipient><h2>${esc(header.recipientLabel||'Ditagihkan kepada')}</h2>${bits(doc.recipient,doc.company,doc.address)}</section>`:'';
+  const notes=show('notes')&&(doc.invoiceNotes||doc.invoiceClosing)
     ?`<section data-invoice-notes><h2>Catatan</h2>${bits(doc.invoiceNotes,doc.invoiceClosing)}</section>`:'';
-  const contact=optional.contact!==false&&doc.phone
+  const contact=show('contact')&&doc.phone
     ?`<section data-invoice-contact><h2>Kontak</h2>${bits(doc.phone)}</section>`:'';
+  const title=show('title')?'<h1>INVOICE</h1>':'';
+  const number=show('number')&&doc.invoiceNumber?`<span data-invoice-number>No. invoice ${esc(doc.invoiceNumber)}</span>`:'';
+  const dateAndCity=show('date')&&(header.city||dateLabel)?`<span data-invoice-date>${esc([header.city,dateLabel].filter(Boolean).join(', '))}</span>`:'';
+  const banner=title||number||dateAndCity?`<header class="invoice-hero">${title}${number||dateAndCity?`<div class="invoice-meta">${number}${dateAndCity}</div>`:''}</header>`:'';
+  const signer=show('signature')&&(doc.requester||signature)?`<div class="invoice-signature">${signature}${doc.requester?`<b>${esc(doc.requester)}</b>`:''}</div>`:'';
+  const footer=contact||signer?`<footer class="invoice-footer">${contact}${signer}</footer>`:'';
+  const amount=show('total')?`<div class="invoice-amount"><b>Total tagihan</b><strong>${rupiah.format(total)}</strong></div>`:'';
+  if(![banner,recipient,payment,show('items'),notes,amount,footer].some(Boolean)){
+    toast('Tampilkan minimal satu bagian invoice sebelum mencetak.');
+    return null;
+  }
   return openPrintWindow('Invoice',`<style>
     @page{size:A4 portrait;margin:10mm}
     .invoice{font:10pt/1.45 Arial,sans-serif;color:#202832;overflow-wrap:anywhere}
+    .invoice.invoice-with-footer{display:flex;flex-direction:column;min-height:275mm}
+    .invoice-with-footer > *{flex:none}
+    .invoice-with-footer .invoice-footer{margin-top:auto}
     .invoice h1,.invoice h2,.invoice p{margin:0;text-align:left}
     .invoice h2{font-size:10pt;margin-bottom:2mm}
     .invoice-hero,.invoice-footer{background:#222a34;color:#fff;padding:6mm 7mm}
     .invoice-hero{border-radius:5mm 5mm 0 0}
     .invoice-hero h1{font-size:30pt;letter-spacing:.025em;line-height:1.1;margin-bottom:3mm}
     .invoice-meta,.invoice-address,.invoice-summary,.invoice-footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4mm}
-    .invoice-meta>:last-child,.invoice-address [data-invoice-payment]{text-align:right}
+    .invoice-meta [data-invoice-date],.invoice-address [data-invoice-payment]{grid-column:2;text-align:right}
     .invoice-address [data-invoice-payment] :is(h2,p){text-align:right}
     .invoice-address,.invoice-summary{padding:5mm 7mm;background:#f1f4f7;break-inside:avoid}
     .invoice-address p,.invoice-summary p{white-space:pre-wrap}
@@ -1133,23 +1155,23 @@ function printRequestInvoice(doc,header){
     .invoice-table thead{display:table-header-group}
     .invoice-table tr{break-inside:avoid}
     .invoice .invoice-table :is(th,td){border:0;border-bottom:1px solid #d3dbe3;text-align:left;padding:2.6mm 2.4mm!important}
-    .invoice-table th{background:#e1e8ef}
+    .invoice-table th{background:#dde7f0;color:#14243a}
     .invoice-table :is(th,td):nth-last-child(-n+2){text-align:right}
     .invoice-summary{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
     .invoice-amount{grid-column:2;align-self:start;display:flex;justify-content:space-between;gap:2mm;border-top:1px solid #6d7b8b;padding-top:2mm;font-size:12pt}
-    .invoice-footer{align-items:end;border-radius:0 0 5mm 5mm;break-inside:avoid}
+    .invoice-footer{align-items:end;min-height:27mm;border-radius:0 0 5mm 5mm;break-inside:avoid}
     .invoice-signature{grid-column:2;justify-self:end;max-width:100%;min-width:42mm;text-align:center}
     .invoice-signature img{display:block;width:33mm;height:13mm;margin:0 auto 2mm;padding:1mm;background:#fff;border-radius:1mm;object-fit:contain}
     .invoice-signature b{display:block;border-top:1px solid #c4cdd8;padding-top:2mm}
-    @media print{.invoice *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-  </style><article class="invoice">
-    <header class="invoice-hero"><h1>INVOICE</h1><div class="invoice-meta"><span>No. invoice ${esc(doc.invoiceNumber||'?')}</span><span>${esc([header.city,dateLabel].filter(Boolean).join(', '))}</span></div></header>
-    <div class="invoice-address"><section><h2>${esc(header.recipientLabel||'Ditagihkan kepada')}</h2>${bits(doc.recipient,doc.company,doc.address)}</section>${payment}</div>
-    <table class="invoice-table"><colgroup><col style="width:8%"><col style="width:32%"><col style="width:16%"><col style="width:22%"><col style="width:22%"></colgroup>
-      <thead><tr><th scope="col">No.</th><th scope="col">Barang / jasa</th><th scope="col">Jumlah</th><th scope="col">Harga satuan</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="invoice-summary">${notes}<div class="invoice-amount"><b>Total tagihan</b><strong>${rupiah.format(total)}</strong></div></div>
-    <footer class="invoice-footer">${contact}<div class="invoice-signature">${signature}<b>${esc(doc.requester||'')}</b></div></footer>
-  </article>`);
+    @media print{.invoice,.invoice *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+  </style><article class="invoice${footer?' invoice-with-footer':''}">
+    ${banner}
+    ${recipient||payment?`<div class="invoice-address">${recipient}${payment}</div>`:''}
+    ${show('items')?`<table class="invoice-table"><colgroup><col style="width:8%"><col style="width:32%"><col style="width:16%"><col style="width:22%"><col style="width:22%"></colgroup>
+      <thead><tr><th scope="col">No.</th><th scope="col">Barang / jasa</th><th scope="col">Jumlah</th><th scope="col">Harga satuan</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table>`:''}
+    ${notes||amount?`<div class="invoice-summary">${notes}${amount}</div>`:''}
+    ${footer}
+  </article>`,{allowPrintColors:true});
 }
 
 /* Active reimbursement letter editor. Kept outside legacy editors so the capture handler below has one source of truth. */
@@ -1448,7 +1470,11 @@ function installFinalDocumentEditors(){
     const openingStorage='ops-request-openings',savedOpenings=read(openingStorage),requestOpening=savedOpenings[sourceCode]||'Melalui surat ini saya :';
     const requestGrid=modal.querySelector('.request-doc-grid');requestGrid.insertAdjacentHTML('afterbegin',`<label class="full">Kalimat pembuka surat<textarea id="fqOpening" rows="2">${esc(requestOpening)}</textarea></label>`);requestGrid.insertAdjacentHTML('afterend','<details id="requestInvoiceSection" class="reimbursement-items"><summary>Pengaturan invoice</summary><div id="requestInvoiceDetails" class="request-doc-grid"></div></details>');const invoiceDetails=modal.querySelector('#requestInvoiceDetails');
     modal.querySelector('#requestInvoiceSection').open=invoiceOpen;
-    const sectionOptions={payment:'Informasi pembayaran',notes:'Catatan',contact:'Kontak'};
+    const sectionOptions={
+      title:'Judul invoice',number:'Nomor invoice',date:'Kota dan tanggal',recipient:'Penerima tagihan',
+      payment:'Informasi pembayaran',bankAccount:'Nomor rekening',items:'Tabel barang / jasa',
+      total:'Total tagihan',notes:'Catatan',contact:'Kontak',signature:'Nama dan tanda tangan'
+    };
     invoiceDetails.insertAdjacentHTML('beforeend',`<fieldset class="full invoice-print-options"><legend>Tampilkan saat dicetak</legend>${Object.entries(sectionOptions).map(([key,label])=>`<label><input type="checkbox" data-invoice-section="${key}" ${doc.invoiceSections?.[key]!==false?'checked':''}> ${label}</label>`).join('')}</fieldset>`);['fqInvoiceNumber','fqBankAccount','fqBankName','fqBankHolder','fqInvoiceNotes'].forEach(id=>invoiceDetails.append(modal.querySelector('#'+id).closest('label')));
     const saveRequestOpening=()=>{const openings=read(openingStorage);openings[code]=$('#fqOpening').value.trim();localStorage.setItem(openingStorage,JSON.stringify(openings));return openings[code]};
     const invoiceClosingStorage='ops-request-invoice-closings',invoiceClosing=read(invoiceClosingStorage)[sourceCode]||'';invoiceDetails.insertAdjacentHTML('beforeend',`<label class="full">Teks penutup Invoice<textarea id="fqInvoiceClosing" rows="2">${esc(invoiceClosing)}</textarea></label>`);const saveInvoiceClosing=()=>{const closings=read(invoiceClosingStorage);closings[code]=$('#fqInvoiceClosing').value.trim();localStorage.setItem(invoiceClosingStorage,JSON.stringify(closings));return closings[code]};

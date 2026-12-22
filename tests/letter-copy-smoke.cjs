@@ -151,7 +151,7 @@ async function run(){
     assert.equal(await page.locator('#fqBankName').isVisible(),false);
     await invoice.locator('summary').click();
     await page.fill('#fqBankName','Bank QA');
-    await page.fill('#fqBankAccount','123456789');
+    await page.fill('#fqBankAccount','00123456789');
     await page.fill('#fqInvoiceNotes','Mohon sertakan nomor invoice.');
     await page.fill('#fqPhone','0812000000');
     await page.uncheck('[data-invoice-section="payment"]');
@@ -167,7 +167,24 @@ async function run(){
     assert.match(await invoicePrint.locator('[data-invoice-contact]').innerText(),/0812000000/);
     assert.match(await invoicePrint.locator('.invoice-amount').innerText(),/Rp\s*30\.000/);
     assert.equal(await invoicePrint.locator('.invoice-signature img').getAttribute('src'),'data:image/png;base64,'+png);
-    const pdf=await invoicePrint.pdf({preferCSSPageSize:true,printBackground:true});
+    await invoicePrint.emulateMedia({media:'print'});
+    const printed=await invoicePrint.locator('.invoice').evaluate(element=>{
+      const hero=element.querySelector('.invoice-hero'), table=element.querySelector('.invoice-table'), footer=element.querySelector('.invoice-footer');
+      return {
+        heading:getComputedStyle(hero.querySelector('h1')).color,
+        headingBackground:getComputedStyle(hero).backgroundColor,
+        footerText:getComputedStyle(footer.querySelector('b')).color,
+        tableHeader:getComputedStyle(table.querySelector('th')).backgroundColor,
+        footerBottom:footer.getBoundingClientRect().bottom-element.getBoundingClientRect().top,
+        spaceBeforeFooter:footer.getBoundingClientRect().top-element.querySelector('.invoice-summary').getBoundingClientRect().bottom
+      };
+    });
+    assert.equal(printed.heading,'rgb(255, 255, 255)');
+    assert.equal(printed.headingBackground,'rgb(34, 42, 52)');
+    assert.equal(printed.footerText,'rgb(255, 255, 255)');
+    assert.equal(printed.tableHeader,'rgb(221, 231, 240)');
+    assert.ok(printed.footerBottom>270*96/25.4 && printed.spaceBeforeFooter>100,'Short invoice footer sits near the bottom of the A4 page');
+    const pdf=await invoicePrint.pdf({path:process.env.OPS_INVOICE_REVIEW_PDF,preferCSSPageSize:true});
     assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,1);
     await invoicePrint.close();
     await requestRow.locator('[data-request-invoice]').click();
@@ -189,13 +206,24 @@ async function run(){
     const [longInvoice]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintInvoice')]);
     await longInvoice.locator('.invoice').waitFor();
     assert.equal(await longInvoice.locator('.invoice-table tbody tr').count(),42);
-    assert.match(await longInvoice.locator('[data-invoice-payment]').innerText(),/123456789/);
+    assert.match(await longInvoice.locator('[data-invoice-payment]').innerText(),/Nomor rekening\s+00123456789/);
     const longPdf=await longInvoice.pdf({preferCSSPageSize:true,printBackground:true});
     assert.ok((longPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length>1);
     await longInvoice.close();
     assert.equal(get(await state(),pbKey,pb).items.length,1,'Printing a long draft does not change saved items');
+    await requestRow.locator('[data-request-invoice]').click();
+    await page.check('[data-invoice-section="payment"]');
+    for(const section of ['title','number','date','recipient','bankAccount','items','total','notes','contact','signature']){
+      await page.uncheck(`[data-invoice-section="${section}"]`);
+    }
+    const [hiddenInvoice]=await Promise.all([page.waitForEvent('popup'),page.click('#fqPrintInvoice')]);
+    await hiddenInvoice.locator('[data-invoice-payment]').waitFor();
+    assert.equal(await hiddenInvoice.locator('.invoice > *').count(),1);
+    assert.match(await hiddenInvoice.locator('.invoice').innerText(),/Bank QA/);
+    assert.doesNotMatch(await hiddenInvoice.locator('.invoice').innerText(),/00123456789/);
+    await hiddenInvoice.close();
     assert.deepEqual(errors,[]);
-    console.log('PASS: letter copy and print, collapsible invoice, saved visibility, correct total, A4 PDF and signature uploaded in Settings.');
+    console.log('PASS: letter copy and print, every invoice section hides correctly, bank number keeps leading zeroes, print colours, A4 footer position, multi-page PDF and Settings signature.');
   }finally{await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});
