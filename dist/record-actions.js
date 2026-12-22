@@ -25,7 +25,7 @@
     if (title) {
       let all=title.querySelector(`[data-delete-all="${module}"]`);
       if (!all) { all=document.createElement('button');all.type='button';all.className='delete-all';all.dataset.deleteAll=module;title.append(all); }
-      all.textContent=label;all.title=`Hapus seluruh data ${module} dari perangkat ini`;
+      all.textContent=label;all.title=`Hapus semua data pada modul ini dari arsip OPS Report`;
     }
   }
   function apply(){modules.forEach(normalize);document.querySelectorAll('[data-delete-all]').forEach(button=>{button.textContent=label;});const server=document.querySelector('#deleteAllServerData');if(server)server.textContent=label;const save=document.querySelector('#googleSheetsDualSave'),pull=document.querySelector('#googleSheetsDualSync');if(save&&pull){pull.textContent='Tarik Data';save.parentElement?.prepend(save);}}

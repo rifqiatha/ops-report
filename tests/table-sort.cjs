@@ -22,7 +22,7 @@ async function run(){
       if(route.request().method()==='GET')await new Promise(resolve=>setTimeout(resolve,300));
       await route.continue();
     });
-    await page.goto(url);
+    await page.goto(url,{waitUntil:'domcontentloaded'});
     await page.evaluate(()=>window.opsDatabaseReady);
     if(await page.locator('#login').isVisible()){
       await page.fill('#password','admin123');await page.click('#loginBtn');

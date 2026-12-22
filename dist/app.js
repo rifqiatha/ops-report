@@ -171,7 +171,7 @@ function installOperationalPagination(){if(document.body.dataset.operationalPagi
     const start=(pages[module]-1)*pageSize;
     target.innerHTML=rows.slice(start,start+pageSize)
       .map(({row,index,ordinal})=>rowHTML[module](row,index,ordinal)).join('')||
-      '<tr><td colspan="8" class="empty-table">Tidak ada data pada periode ini.</td></tr>';
+      `<tr><td colspan="${{attendance:6,work:6,server:9,reimburse:7,request:7}[module]}" class="empty-table">Tidak ada data pada periode ini.</td></tr>`;
     observers.get(module)?.takeRecords();
     renderPager(module,rows.length);
   };
@@ -1868,7 +1868,7 @@ queueMicrotask(installEmployeeDirectory);
    attendance and overtime without leaving the employee directory. */
 function installEmployeeManagementPage(){
   const main=document.querySelector('main'),nav=document.querySelector('.sidebar nav');if(!main||!nav||$('#employees'))return;
-  const employeesSection=document.createElement('section');employeesSection.id='employees';employeesSection.className='page report-page';employeesSection.innerHTML='<div class="section-title"><div><h3>Kelola karyawan</h3><p>Pilih karyawan untuk melihat absensi dan lembur.</p></div><button type="button" class="primary" id="employeeDirectoryPageButton">Kelola data karyawan</button></div><div class="filter"><input id="employeePageSearch" class="search" placeholder="Cari nama atau departemen..."></div><div class="table-wrap"><table><thead><tr><th>Nama karyawan</th><th>Departemen</th><th>Jadwal shift</th><th></th></tr></thead><tbody id="employeePageRows"></tbody></table></div>';
+  const employeesSection=document.createElement('section');employeesSection.id='employees';employeesSection.className='page report-page';employeesSection.innerHTML='<div class="section-title"><div><h3>Kelola karyawan</h3><p>Pilih karyawan untuk melihat absensi dan lembur.</p></div><button type="button" class="primary" id="employeeDirectoryPageButton">Kelola data karyawan</button></div><div class="filter"><input id="employeePageSearch" class="search" placeholder="Cari nama atau departemen..."></div><div class="table-wrap"><table><thead><tr><th>Nama karyawan</th><th>Departemen</th><th>Jadwal shift</th><th scope="col">Aksi</th></tr></thead><tbody id="employeePageRows"></tbody></table></div>';
   main.append(employeesSection);nav.querySelector('[data-page="attendance"]')?.insertAdjacentHTML('beforebegin','<button class="nav" data-page="employees"><i>👥</i>Kelola karyawan</button>');
   const style=document.createElement('style');style.id='ops-employee-page-style';style.textContent='@media screen{#employees .employee-open{white-space:nowrap}.employee-detail-modal .modal-card{width:min(1060px,calc(100vw - 28px));max-height:90vh;overflow:auto}.employee-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}.employee-detail-grid article{border:1px solid #dbe5f2;border-radius:10px;padding:11px;background:#f8fbff}.employee-detail-grid small{display:block;color:#63738d;margin-bottom:4px}.employee-detail-grid b{font-size:18px}.employee-detail-controls{display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}.employee-detail-controls label{display:grid;gap:5px;font-size:12px;font-weight:700;color:#344866}.employee-detail-controls input{height:38px;border:1px solid #c9d7ee;border-radius:8px;padding:0 10px;font:inherit}.employee-detail-table{font-size:13px}.employee-detail-table th,.employee-detail-table td{padding:8px!important}.employee-detail-empty{text-align:center;color:#6c7b91;padding:16px!important}@media(max-width:650px){.employee-detail-grid{grid-template-columns:1fr}.employee-detail-table{font-size:12px}}}';document.head.append(style);
   const profiles=()=>{let saved={};try{saved=JSON.parse(localStorage.getItem('ops-employee-directory')||'{}')}catch{}const names=[...new Set([...Object.keys(saved),...data.attendance.map(row=>row[0]).filter(Boolean)])];return names.map(name=>({name,department:saved[name]?.department||'Operasional',shiftStart:saved[name]?.shiftStart||'08:00',shiftEnd:saved[name]?.shiftEnd||'17:00'})).sort((a,b)=>a.name.localeCompare(b.name,'id'));};
@@ -2222,7 +2222,7 @@ function installServerTemperatureList(){
   };
   const decorate=()=>{
     const table=body.closest('table'),head=table?.tHead?.rows[0];
-    if(head&&!table.dataset.serverNumberHeader){const number=document.createElement('th');number.textContent='No.';head.prepend(number);const action=document.createElement('th');action.setAttribute('aria-label','Aksi');head.append(action);table.dataset.serverNumberHeader='1';}
+    if(head&&!table.dataset.serverNumberHeader){const number=document.createElement('th');number.textContent='No.';head.prepend(number);const action=document.createElement('th');action.scope='col';action.textContent='Aksi';head.append(action);table.dataset.serverNumberHeader='1';}
     let number=0;
     [...body.children].forEach(row=>{
       if(!row.matches('tr')||row.querySelector('.empty-table'))return;
@@ -2368,7 +2368,7 @@ function installLoginExperience(){
     addEventListener('beforeunload',()=>temporaryBackgroundUrls.forEach(url=>URL.revokeObjectURL(url)),{once:true});
   }
   const settings=$('#settings');
-  if(settings&&!$('#localUserManager'))settings.insertAdjacentHTML('beforeend',`<section id="localUserManager" class="panel user-manager"><div class="user-manager-heading"><div><p class="eyebrow">MANAJEMEN AKSES</p><h3>Pengguna, jabatan & peran</h3><p>Tambahkan akun berdasarkan jabatan. Super Admin mempunyai akses ke seluruh program dan pengaturan.</p></div><span class="badge neutral">Khusus Super Admin</span></div><form id="loginUserForm" class="user-form"><input id="loginUserId" type="hidden"><label>Nama pengguna<input id="managedUsername" required placeholder="mis. operator.pagi"></label><label>Nama tampilan<input id="managedName" required placeholder="mis. Operator Pagi"></label><label>Jabatan<input id="managedPosition" required placeholder="mis. Supervisor Operasional"></label><label>Kata sandi<input id="managedPassword" type="password" required minlength="8" placeholder="Minimal 8 karakter"></label><label>Peran<select id="managedRole"><option>Operator</option><option>Administrator</option><option>Viewer</option><option>Super Admin</option></select></label><button class="primary" id="saveLoginUser" type="submit">Tambah pengguna</button><button class="outline hidden" id="cancelLoginUser" type="button">Batal</button></form><div class="table-wrap user-table"><table><thead><tr><th>Pengguna / jabatan</th><th>Peran</th><th>Status</th><th></th></tr></thead><tbody id="loginUserRows"></tbody></table></div><p class="user-security-note">Akun lokal digunakan untuk perangkat ini. Untuk lingkungan bersama/produksi, gunakan autentikasi server atau Cloudflare Access.</p></section>`);
+  if(settings&&!$('#localUserManager'))settings.insertAdjacentHTML('beforeend',`<section id="localUserManager" class="panel user-manager"><div class="user-manager-heading"><div><p class="eyebrow">MANAJEMEN AKSES</p><h3>Pengguna, jabatan & peran</h3><p>Tambahkan akun berdasarkan jabatan. Super Admin mempunyai akses ke seluruh program dan pengaturan.</p></div><span class="badge neutral">Khusus Super Admin</span></div><form id="loginUserForm" class="user-form"><input id="loginUserId" type="hidden"><label>Nama pengguna<input id="managedUsername" required placeholder="mis. operator.pagi"></label><label>Nama tampilan<input id="managedName" required placeholder="mis. Operator Pagi"></label><label>Jabatan<input id="managedPosition" required placeholder="mis. Supervisor Operasional"></label><label>Kata sandi<input id="managedPassword" type="password" required minlength="8" placeholder="Minimal 8 karakter"></label><label>Peran<select id="managedRole"><option>Operator</option><option>Administrator</option><option>Viewer</option><option>Super Admin</option></select></label><button class="primary" id="saveLoginUser" type="submit">Tambah pengguna</button><button class="outline hidden" id="cancelLoginUser" type="button">Batal</button></form><div class="table-wrap user-table"><table><thead><tr><th>Pengguna / jabatan</th><th>Peran</th><th>Status</th><th scope="col">Aksi</th></tr></thead><tbody id="loginUserRows"></tbody></table></div><p class="user-security-note">Akun lokal digunakan untuk perangkat ini. Untuk lingkungan bersama/produksi, gunakan autentikasi server atau Cloudflare Access.</p></section>`);
   /* Sesi lokal tetap dipertahankan ketika browser/server direstart. Logout
      selalu menghapus kedua penyimpanan, sehingga pengguna tetap dapat keluar. */
   const getSession=()=>{try{return JSON.parse(localStorage.getItem('ops-report-session')||sessionStorage.getItem('opsAuth')||'null')}catch{return null}};
@@ -2795,13 +2795,17 @@ function installServerDatabaseBridge(){
   const sync=async()=>{
     const button=$('#googleSheetsDualSync');
     if(button)button.disabled=true;
+    let stage='config_failed';
+    reportDiagnostic('server','syncing');
     try{
       await saveConnection(false);
+      stage='failed';
       status('Server database sedang mengambil data dua spreadsheet satu kali…');
       const result=await window.opsRunServerSync('/api/temperature/sync');
+      reportDiagnostic('server',result.partial?'partial':'saved',result.rows);
       status(`Tersimpan di database: ${result.rows} baris • ${new Date(result.updatedAt).toLocaleString('id-ID')}${result.partial?' • sebagian sumber gagal':''}`);
       toast('Sinkronisasi selesai dan tersimpan di database.');
-    }catch(error){status(`Sinkronisasi gagal: ${error.message}`);toast('Sinkronisasi database gagal.');}
+    }catch(error){reportDiagnostic('server',stage);status(`Sinkronisasi gagal: ${error.message}`);toast('Sinkronisasi database gagal.');}
     finally{if(button)button.disabled=false;}
   };
   window.opsSyncTemperature=sync;
@@ -3098,11 +3102,13 @@ function installMonthlyParafAndWorkReport(){
   const saveConfig=async()=>{const endpoint=$('#workSheetEndpoint').value.trim(),token=$('#workSheetToken').value.trim();if(!isWorkWebApp(endpoint))throw new Error('Gunakan URL Web App yang berakhiran /exec, bukan URL Library (/macros/library/).');const result=await call('/api/work/config',{method:'POST',body:JSON.stringify({endpoint,token})});if(token)sessionStorage.setItem(workTokenSessionKey,token);showSavedTokenState(result.state);return result;};
   const pull=async()=>{
     const button=$('#workSheetPull');if(button.disabled)return;button.disabled=true;
+    reportDiagnostic('work','syncing');
     try{
       status('Mengambil laporan dari spreadsheet...');
       const result=await window.opsRunServerSync('/api/work/sync');
+      reportDiagnostic('work','saved',result.rows);
       status(`${result.rows} laporan dibaca dan tersimpan di database.`);toast('Laporan pekerjaan berhasil dimuat dari spreadsheet.');
-    }catch(error){status(`Gagal: ${error.message}`);toast('Sinkronisasi laporan pekerjaan gagal. Data sebelumnya dipertahankan.');}
+    }catch(error){reportDiagnostic('work','failed');status(`Gagal: ${error.message}`);toast('Sinkronisasi laporan pekerjaan gagal. Data sebelumnya dipertahankan.');}
     finally{button.disabled=false;}
   };
   const push=async(silent=false)=>{try{const result=await call('/api/work/push',{method:'POST',body:'{}'});status(`${result.written} laporan dikirim ke spreadsheet.`);if(!silent)toast('Laporan pekerjaan berhasil dikirim ke spreadsheet.');}catch(error){status(`Gagal: ${error.message}`);if(!silent)toast('Pengiriman laporan pekerjaan gagal.');}};
@@ -3433,6 +3439,10 @@ queueMicrotask(installReferenceAttendancePrint);
 /* Import Daily Attendance accepts the legacy XLS exports from the attendance
    machine.  These exports may have a title row before the header and may put
    a leave reason in the time column, so a generic fixed-row parser loses data. */
+function reportDiagnostic(module,stage,parsed){
+  window.dispatchEvent(new CustomEvent('ops:diagnosis',{detail:{module,stage,parsed}}));
+}
+
 function installDailyAttendanceImporter(){
   const input=$('#attendanceImportFile');if(!input)return;
   input.accept='.xls,.xlsx,.csv';input.multiple=true;
@@ -3462,22 +3472,44 @@ function installDailyAttendanceImporter(){
     });
     if(!output.length)throw new Error(`${file.name}: header Daily Attendance atau baris data tidak ditemukan.`);return output;
   };
+  const supported=files=>files.length>0&&files.length<=30&&files.every(file=>/\.(csv|xls|xlsx)$/i.test(file.name));
+  const mergeImport=records=>window.opsDataIntegrity.mergeAttendance(data.attendance,records);
+  window.opsPreviewAttendance=async files=>{
+    if(!supported(files))throw new Error('Pilih 1–30 file CSV, XLS atau XLSX.');
+    if(files.some(file=>file.size>10*1024*1024))throw new Error('Batas ukuran 10 MB per file.');
+    const XLSX=await ensureXlsx(),records=[];
+    for(const file of files){
+      records.push(...(await parseFile(file,XLSX)).map(item=>item.record));
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    const existing=new Set(data.attendance.map(row=>JSON.stringify(row)));
+    return {stage:'preview',parsed:records.length,withSeconds:records.filter(row=>row.slice(2,4).every(value=>/^\d{2}:\d{2}:\d{2}$/.test(value))).length,
+      changes:mergeImport(records).filter(row=>!existing.has(JSON.stringify(row))).length};
+  };
   const importFiles=async event=>{
     const control=event.target,files=[...control.files];if(!files.length)return;
     if(window.__opsAttendanceImportBusy){toast('Tunggu impor absensi sebelumnya selesai.');return;}
     window.__opsAttendanceImportBusy=true;control.disabled=true;
     const label=$('#attendanceImportButton');
+    let stage='invalid_file', parsed;
+    reportDiagnostic('attendance','reading');
     try{
       if(files.length>30)throw new Error('Pilih maksimal 30 file per impor.');
       if(files.some(file=>!/[.](csv|xls|xlsx)$/i.test(file.name)))throw new Error('Impor absensi memerlukan CSV, XLS atau XLSX. PDF dan gambar tidak dibaca sebagai tabel absensi.');
-      await window.opsDatabaseReady;
+      stage='database_unavailable';
+      await window.opsConnectDatabase();
+      stage='reader_unavailable';
       const XLSX=await ensureXlsx(),imported=[];
+      stage='read_failed';
       for(const [index,file] of files.entries()){
         if(label)label.firstChild.textContent=`Membaca ${index+1}/${files.length} file...`;
         imported.push(...await parseFile(file,XLSX));
         await new Promise(resolve=>setTimeout(resolve,0));
       }
-      const previous=data.attendance,merged=window.opsDataIntegrity.mergeAttendance(previous,imported.map(item=>item.record));
+      parsed=imported.length;
+      stage='save_unconfirmed';
+      reportDiagnostic('attendance','saving',parsed);
+      const merged=mergeImport(imported.map(item=>item.record));
       data.attendance=merged.sort((a,b)=>isoDate(b[1]).localeCompare(isoDate(a[1]))||String(a[0]).localeCompare(String(b[0])));
       persist();render();
       await window.opsSaveState?.();
@@ -3488,7 +3520,8 @@ function installDailyAttendanceImporter(){
         if(monthSelect){monthSelect.value=String(Number(month)-1);monthSelect.dispatchEvent(new Event('change',{bubbles:true}));}
       }
       toast(`${imported.length} baris dari ${files.length} file diproses. Total ${data.attendance.length} absensi; arsip sebelumnya dipertahankan.`);
-    }catch(error){toast(`Gagal impor Absensi: ${error.message||'format file tidak didukung.'}`);}
+      reportDiagnostic('attendance','saved',parsed);
+    }catch(error){reportDiagnostic('attendance',stage,parsed);toast(`Gagal impor Absensi: ${error.message||'format file tidak didukung.'}`);}
     finally{control.value='';control.disabled=false;window.__opsAttendanceImportBusy=false;if(label)label.firstChild.textContent='Impor Absensi';}
   };
   input.onchange=importFiles;

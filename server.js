@@ -14,11 +14,11 @@ const path = require('node:path');
 const { createReadStream } = require('node:fs');
 const { URL } = require('node:url');
 const { DatabaseSync } = require('node:sqlite');
-const { mergeRows, mergeState, mergePreferences } = require('./dist/data-integrity.js');
+const { mergeRows, mergeState, mergePreferences, dateKey } = require('./dist/data-integrity.js');
 
 const host = '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
-const buildVersion = '2026.12.20-r76';
+const buildVersion = '2026.12.21-r77';
 const root = path.join(__dirname, 'dist');
 const databasePath = process.env.OPS_DB_PATH ? path.resolve(process.env.OPS_DB_PATH) : path.join(__dirname, 'data', 'ops-report.db');
 const databaseDirectory = path.dirname(databasePath);
@@ -203,12 +203,12 @@ function text(response, status, body, contentType = 'text/plain; charset=utf-8')
   response.end(body);
 }
 
-async function requestBody(request) {
+async function requestBody(request, limit = maxBodyBytes) {
   const chunks = [];
   let total = 0;
   for await (const chunk of request) {
     total += chunk.length;
-    if (total > maxBodyBytes) throw new Error('Payload terlalu besar.');
+    if (total > limit) throw new Error('Payload terlalu besar.');
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
@@ -931,6 +931,78 @@ async function handleAiSummarizeWork(request, response) {
   } finally { aiBusy = false; }
 }
 
+const diagnosticModuleNames = {
+  attendance: 'Absensi', server: 'Suhu Server', work: 'Laporan Pekerjaan', internet: 'Internet'
+};
+const diagnosticStages = [
+  'saved', 'partial', 'failed', 'reading', 'saving', 'syncing', 'invalid_file',
+  'reader_unavailable', 'database_unavailable', 'read_failed', 'save_unconfirmed', 'config_failed', 'preview'
+];
+const diagnosticCount = value => Number.isSafeInteger(value) && value >= 0 && value <= 1000000 ? value : null;
+
+async function handleAiDiagnosis(request, response) {
+  const input = await requestBody(request, 4096);
+  const { module } = input ?? {};
+  if (typeof module !== 'string' || !Object.hasOwn(diagnosticModuleNames, module)) {
+    return json(response, 400, { ok: false, error: 'Modul diagnosa tidak valid.' });
+  }
+  const client = input.context || {};
+  const stage = diagnosticStages.includes(client.stage) ? client.stage : null;
+  const period = typeof client.period === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(client.period)
+    ? client.period : null;
+  const rowsOnScreen = diagnosticCount(client.visible);
+  const parsed = diagnosticCount(client.parsed);
+  const withSeconds = diagnosticCount(client.withSeconds);
+  const changes = diagnosticCount(client.changes);
+  let archiveRows = null, periodRows = null, configured = null, lastSyncAt = null, lastSyncError = false;
+  try {
+    const database = await readDatabase();
+    const internet = module === 'internet' ? await readPayload('internet_state') : null;
+    const rows = internet ? JSON.parse(internet.payload) : database.data?.[module] || [];
+    archiveRows = rows.length;
+    if (period) {
+      periodRows = rows.filter(row => dateKey(module === 'internet' ? row.date : row[module === 'attendance' ? 1 : 0]).slice(0, 7) === period).length;
+    }
+    if (module !== 'attendance') {
+      const config = database[module === 'server' ? 'temperatureSync' : module + 'Sync'] || {};
+      configured = module === 'server'
+        ? Boolean(config.endpoints?.r610 && config.endpoints?.lantai5 && config.tokens?.r610 && config.tokens?.lantai5)
+        : Boolean(config.endpoint && config.token);
+      lastSyncAt = Number.isFinite(Date.parse(config.lastSyncAt)) ? new Date(config.lastSyncAt).toISOString() : null;
+      lastSyncError = Boolean(config.lastError);
+    }
+  } catch {
+    // The screen can still report the user's current operation during a database outage.
+    archiveRows = periodRows = null;
+  }
+  const result = {
+    ok: true, facts: { module: diagnosticModuleNames[module], period, rowsOnScreen, archiveRows, periodRows,
+      configured, lastSyncAt, lastSyncError, stage, parsed, withSeconds, changes },
+    explanation: null, ai: 'idle'
+  };
+  if (input.explain !== true) return json(response, 200, result);
+  const now = Date.now();
+  while (aiRecent.length && now - aiRecent[0] > 60000) aiRecent.shift();
+  if (!aiStatus().configured) result.ai = 'unavailable';
+  else if (aiBusy || aiRecent.length >= 6) result.ai = 'busy';
+  else {
+    aiBusy = true;
+    aiRecent.push(now);
+    try {
+      result.explanation = aiCut(await callLlmOnce(llmModel, [
+        { role: 'system', content: 'Jelaskan temuan diagnosa OPS Report dalam bahasa Indonesia, maksimal tiga kalimat. Gunakan hanya fakta yang diberikan. Nilai null berarti belum diketahui, stage adalah status yang dilaporkan browser. Jangan mengaku sudah memperbaiki sesuatu. Beri satu langkah aman seperti periksa filter atau format file, tanpa perintah shell, perubahan data, kredensial, atau URL.' },
+        { role: 'user', content: JSON.stringify(result.facts) }
+      ], 7000), 1200);
+      result.ai = 'ready';
+    } catch {
+      result.ai = 'unavailable';
+    } finally {
+      aiBusy = false;
+    }
+  }
+  return json(response, 200, result);
+}
+
 function publicState(database) {
   const config = database.temperatureSync || {};
   return {
@@ -1162,6 +1234,7 @@ async function handleRequest(request, response) {
     if (requestUrl.pathname === '/api/work/sync' && request.method === 'POST') return json(response, 200, { ok: true, ...(await syncWork()) });
     if (requestUrl.pathname === '/api/work/push' && request.method === 'POST') return json(response, 200, { ok: true, ...(await pushWorkSheet(await readDatabase())) });
     if (requestUrl.pathname === '/api/ai/status' && request.method === 'GET') return json(response, 200, aiStatus());
+    if (requestUrl.pathname === '/api/ai/diagnose' && request.method === 'POST') return await handleAiDiagnosis(request, response);
     if (requestUrl.pathname === '/api/ai/summarize-work' && request.method === 'POST') return handleAiSummarizeWork(request, response);
     if (!['GET','HEAD'].includes(request.method)) return text(response, 405, 'Metode tidak diizinkan.');
     return staticFile(requestUrl, response);

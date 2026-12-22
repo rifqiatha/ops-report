@@ -33,8 +33,9 @@
   const jsonp=(endpoint,params)=>new Promise((resolve,reject)=>{const callback=`opsInternet_${Date.now()}_${Math.random().toString(36).slice(2)}`,url=new URL(endpoint,location.origin);Object.entries({...params,callback}).forEach(([name,value])=>url.searchParams.set(name,value));const script=document.createElement('script');let timeout=0;const clean=()=>{clearTimeout(timeout);script.remove();delete window[callback];};window[callback]=payload=>{clean();resolve(payload);};script.onerror=()=>{clean();reject(new Error('Deployment Web App belum menyediakan doGet. Deploy versi baru Apps Script, lalu gunakan URL /exec.'));};timeout=setTimeout(()=>{clean();reject(new Error('Web App tidak mengirim JSONP. Pastikan doGet dan parameter callback dipublikasikan pada deployment.'));},15000);script.src=url.toString();document.head.append(script);});
   const normalizeRemote=row=>{const type=row?.type==='speedtest'?'speedtest':'checklist',date=String(row?.date||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;const base={type,date,area:String(row.area||'Lantai 5').trim()||'Lantai 5',status:String(row.status||'Up').trim()||'Up',notes:String(row.notes||'').trim(),paraf:String(row.paraf||'').trim(),sourceKey:String(row.sourceKey||'').trim()};return type==='speedtest'?{...base,morningTime:String(row.morningTime||'').trim(),morningSpeed:String(row.morningSpeed||'').trim(),afternoonTime:String(row.afternoonTime||'').trim(),afternoonSpeed:String(row.afternoonSpeed||'').trim()}:{...base,activity:String(row.activity||'Pengecekan internet').trim(),time:String(row.time||'').trim()};};
   async function pullSheet(){
-    if(!internetState.configured)return syncStatus('Simpan URL dan token terlebih dahulu.');
+    if(!internetState.configured){reportDiagnostic('internet','config_failed');return syncStatus('Simpan URL dan token terlebih dahulu.');}
     const button=$('#internetSheetPull');if(button.disabled)return;button.disabled=true;
+    reportDiagnostic('internet','syncing');
     try{
       await writeQueue;
       syncStatus('Mengambil checklist dan speedtest dari spreadsheet...');
@@ -43,7 +44,8 @@
       entries=window.opsDataIntegrity.mergeRows(payload.entries,entries,before,'Internet');remoteBaseline=JSON.parse(JSON.stringify(payload.entries));
       try{localStorage.setItem(key,JSON.stringify(entries));}catch{}
       page=1;render();syncStatus(`${payload.rows} data spreadsheet berhasil ditarik dan disimpan di database.`);
-    }catch(error){syncStatus(`Gagal: ${error.message}`);}
+      reportDiagnostic('internet','saved',payload.rows);
+    }catch(error){reportDiagnostic('internet','failed');syncStatus(`Gagal: ${error.message}`);}
     finally{button.disabled=false;}
   }
 
@@ -77,7 +79,7 @@
       r=>r.row.status,r=>r.row.notes
     ]);
     page=Math.min(page,Math.max(1,Math.ceil(list.length/50)));const rows=list.slice((page-1)*50,page*50),all=entries.filter(row=>row.type===active),up=all.filter(row=>/^(up|normal)$/i.test(row.status||'')).length,issues=all.filter(row=>! /^(up|normal)$/i.test(row.status||'')).length;$('#internetStats').innerHTML=`<article class="internet-stat"><span class="internet-stat-icon">◌</span><div><b>${all.length}</b><small>Catatan ${active==='checklist'?'koneksi':'speedtest'}</small></div></article><article class="internet-stat"><span class="internet-stat-icon">✓</span><div><b>${up}</b><small>Kondisi normal / up</small></div></article><article class="internet-stat"><span class="internet-stat-icon">!</span><div><b>${issues}</b><small>Perlu pemantauan</small></div></article>`;
-    $('#internetHead').innerHTML=active==='checklist'?'<tr><th>No.</th><th>Tanggal</th><th>Lokasi</th><th>Kegiatan</th><th>Jam</th><th>Status</th><th>Keterangan</th><th>Paraf</th><th></th></tr>':'<tr><th>No.</th><th>Tanggal</th><th>Lokasi</th><th>Pagi</th><th>Siang</th><th>Status</th><th>Keterangan</th><th>Paraf</th><th></th></tr>';
+    $('#internetHead').innerHTML=active==='checklist'?'<tr><th>No.</th><th>Tanggal</th><th>Lokasi</th><th>Kegiatan</th><th>Jam</th><th>Status</th><th>Keterangan</th><th>Paraf</th><th scope="col">Aksi</th></tr>':'<tr><th>No.</th><th>Tanggal</th><th>Lokasi</th><th>Pagi</th><th>Siang</th><th>Status</th><th>Keterangan</th><th>Paraf</th><th scope="col">Aksi</th></tr>';
     opsTableSort.bind('internetRows',()=>{page=1;render();},key);
     $('#internetRows').innerHTML=rows.length?rows.map(({row,index})=>active==='checklist'?`<tr><td>${index+1}</td><td>${niceDate(row.date)}</td><td>${safe(row.area)}</td><td>${safe(row.activity)}</td><td>${safe(row.time||'—')}</td><td>${status(row.status)}</td><td>${safe(row.notes||'—')}</td><td>${paraf(row.paraf)}</td><td><div class="internet-actions"><button class="outline" data-internet-edit="${row.id}">Edit</button><button class="delete-row" data-internet-delete="${row.id}">Hapus</button></div></td></tr>`:`<tr><td>${index+1}</td><td>${niceDate(row.date)}</td><td>${safe(row.area)}</td><td>${safe(row.morningTime||'—')}<br><b>${safe(row.morningSpeed||'—')}</b></td><td>${safe(row.afternoonTime||'—')}<br><b>${safe(row.afternoonSpeed||'—')}</b></td><td>${status(row.status)}</td><td>${safe(row.notes||'—')}</td><td>${paraf(row.paraf)}</td><td><div class="internet-actions"><button class="outline" data-internet-edit="${row.id}">Edit</button><button class="delete-row" data-internet-delete="${row.id}">Hapus</button></div></td></tr>`).join(''):`<tr><td colspan="9" class="internet-empty">Belum ada ${active==='checklist'?'checklist internet':'hasil speedtest'} pada filter ini.</td></tr>`;
 

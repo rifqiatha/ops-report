@@ -41,7 +41,25 @@
   window.addEventListener('ops:state-loaded',()=>{
     if($('#expenses').classList.contains('active-page'))drawExpenses();
   });
-  const modalExpense=old=>{const r=old||[id(),new Date().toISOString().slice(0,10),'Makanan','','','',false],node=document.createElement('div');node.className='modal';node.innerHTML=`<div class="modal-card"><button class="close">×</button><p class="eyebrow">CATATAN KEUANGAN</p><h3>${old?'Ubah':'Tambah'} pengeluaran</h3><div class="expense-form"><label>Tanggal<input id="exDate" type="date" value="${esc(r[1])}"></label><label>Kategori<select id="exCategory">${['Makanan','Transportasi','Belanja','Tagihan','Kesehatan','Pendidikan','Lainnya'].map(x=>`<option ${x===r[2]?'selected':''}>${x}</option>`).join('')}</select></label><label class="full">Keterangan<textarea id="exDesc">${esc(r[3])}</textarea></label><label>Tempat / penerima<input id="exMerchant" value="${esc(r[4])}"></label><label>Nominal (Rp)<input id="exAmount" type="number" value="${esc(r[5])}"></label><label class="full">Foto struk atau screenshot bukti transfer<input id="exProof" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><small>Maks. 2 MB. Foto dapat diambil langsung dari kamera.</small></label></div><div class="expense-actions"><button class="primary" id="exSave">Simpan pengeluaran</button>${r[6]?'<button class="outline" id="exDeleteProof">Hapus bukti</button>':''}</div></div>`;document.body.append(node);const close=()=>node.remove();node.querySelector('.close').onclick=close;node.querySelector('#exSave').onclick=async()=>{const next=[r[0],node.querySelector('#exDate').value,node.querySelector('#exCategory').value,node.querySelector('#exDesc').value.trim(),node.querySelector('#exMerchant').value.trim(),Number(node.querySelector('#exAmount').value)||0,r[6]];if(!next[1]||!next[3]||!next[5])return toast('Tanggal, keterangan, dan nominal wajib diisi.');try{const file=node.querySelector('#exProof').files[0];if(file){if(file.size>2097152)throw new Error('Ukuran bukti maksimal 2 MB.');const source=await new Promise((ok,no)=>{const x=new FileReader();x.onload=()=>ok(x.result);x.onerror=no;x.readAsDataURL(file);}),result=await fetch('/api/expenses/receipt',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:r[0],filename:file.name,mimeType:file.type,data:source})}).then(x=>x.json());if(!result.ok)throw new Error(result.error||'Bukti gagal disimpan.');next[6]=true;}const i=data.expenses.findIndex(x=>x[0]===r[0]);i<0?data.expenses.unshift(next):data.expenses[i]=next;flush();drawExpenses();close();toast('Pengeluaran tersimpan di database server.');}catch(e){toast(e.message||'Pengeluaran gagal disimpan.');}};node.querySelector('#exDeleteProof')?.addEventListener('click',async()=>{await fetch(`/api/expenses/${encodeURIComponent(r[0])}/receipt`,{method:'DELETE'});r[6]=false;flush();drawExpenses();close();});};
+  const deleteExpenseProof=async endpoint=>{
+    const response=await fetch(endpoint,{method:'DELETE'});
+    const result=await response.json().catch(()=>null);
+    if(!response.ok||!result?.ok)throw new Error('Penghapusan bukti pengeluaran gagal. Periksa koneksi lalu coba kembali.');
+  };
+  const modalExpense=old=>{const r=old||[id(),new Date().toISOString().slice(0,10),'Makanan','','','',false],node=document.createElement('div');node.className='modal';node.dataset.expenseMode=old?'edit':'new';node.innerHTML=`<div class="modal-card"><button class="close">×</button><p class="eyebrow">CATATAN KEUANGAN</p><h3>${old?'Ubah':'Tambah'} pengeluaran</h3><div class="expense-form"><label>Tanggal<input id="exDate" type="date" value="${esc(r[1])}"></label><label>Kategori<select id="exCategory">${['Makanan','Transportasi','Belanja','Tagihan','Kesehatan','Pendidikan','Lainnya'].map(x=>`<option ${x===r[2]?'selected':''}>${x}</option>`).join('')}</select></label><label class="full">Keterangan<textarea id="exDesc">${esc(r[3])}</textarea></label><label>Tempat / penerima<input id="exMerchant" value="${esc(r[4])}"></label><label>Nominal (Rp)<input id="exAmount" type="number" value="${esc(r[5])}"></label><label class="full">Foto struk atau screenshot bukti transfer<input id="exProof" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><small>Maks. 2 MB. Foto dapat diambil langsung dari kamera.</small></label></div><div class="expense-actions"><button class="primary" id="exSave">Simpan pengeluaran</button>${r[6]?'<button class="outline" id="exDeleteProof">Hapus bukti</button>':''}</div></div>`;document.body.append(node);const close=()=>{releaseReceiptPreview(node.querySelector('#exProof'));node.remove();};node.querySelector('.close').onclick=close;const saveButton=node.querySelector('#exSave');saveButton.onclick=async()=>{const next=[r[0],node.querySelector('#exDate').value,node.querySelector('#exCategory').value,node.querySelector('#exDesc').value.trim(),node.querySelector('#exMerchant').value.trim(),Number(node.querySelector('#exAmount').value)||0,r[6]];if(!next[1]||!next[3]||!next[5])return toast('Tanggal, keterangan, dan nominal wajib diisi.');saveButton.disabled=true;try{const file=node.querySelector('#exProof').files[0];if(file){if(file.size>2097152)throw new Error('Ukuran bukti maksimal 2 MB.');const source=await new Promise((ok,no)=>{const x=new FileReader();x.onload=()=>ok(x.result);x.onerror=no;x.readAsDataURL(file);}),result=await fetch('/api/expenses/receipt',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:r[0],filename:file.name,mimeType:file.type,data:source})}).then(x=>x.json());if(!result.ok)throw new Error(result.error||'Bukti gagal disimpan.');next[6]=true;}const i=data.expenses.findIndex(x=>x[0]===r[0]);i<0?data.expenses.unshift(next):data.expenses[i]=next;persist();await window.opsSaveState();drawExpenses();close();toast('Pengeluaran tersimpan di database server.');}catch(e){drawExpenses();toast(e.message||'Pengeluaran gagal disimpan.');}finally{saveButton.disabled=false;}};const proofButton=node.querySelector('#exDeleteProof');
+    proofButton?.addEventListener('click',async()=>{
+      proofButton.disabled=true;
+      try{
+        await deleteExpenseProof('/api/expenses/'+encodeURIComponent(r[0])+'/receipt');
+        r[6]=false;
+        persist();
+        await window.opsSaveState();
+        drawExpenses();
+        close();
+      }catch(error){drawExpenses();toast(error.message);}
+      finally{proofButton.disabled=false;}
+    });
+  };
   // OCR is intentionally loaded only after a receipt is selected: normal page loads stay light.
   const receiptStatus=(input,html)=>{const label=input.closest('label'),modal=input.closest('.modal');if(!label||!modal)return;let el=modal.querySelector('.expense-ocr-result');if(!el){el=document.createElement('div');el.className='expense-ocr-result';label.after(el);}el.innerHTML=html;};
   const loadReceiptOcr=()=>{if(window.Tesseract)return Promise.resolve(window.Tesseract);if(window.__receiptOcr)return window.__receiptOcr;window.__receiptOcr=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';script.async=true;script.onload=()=>window.Tesseract?resolve(window.Tesseract):reject(new Error('Mesin OCR tidak tersedia.'));script.onerror=()=>reject(new Error('OCR tidak dapat dimuat. Periksa koneksi internet lalu coba lagi.'));document.head.append(script);});return window.__receiptOcr;};
@@ -51,9 +69,90 @@
   const moneyOnLine=line=>{const values=[...String(line||'').matchAll(/(?:rp\.?\s*)?(\d{1,3}(?:[., ]\d{3})+|\d{4,})/gi)].map(m=>Number(m[1].replace(/[^\d]/g,''))).filter(v=>v>=100);return values.at(-1)||0;};
   const parseReceipt=text=>{const lines=text.split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean),flat=lines.join('\n'),totalPattern=/\b(?:grand\s*total|total\s*paid|total\s*(?:belanja|bayar|akhir)?|jumlah\s*bayar|tagihan)\b/i,bad=/total|subtotal|diskon|pajak|ppn|kasir|cashier|tunai|kembali|change|invoice|struk|receipt|tanggal|date|jam|telp|www|http|npwp|pos\s*id|rci\s*no/i;const totalLine=[...lines].reverse().find(line=>totalPattern.test(line)),amount=moneyOnLine(totalLine)||[...lines].reverse().filter(line=>/\brp\.?\s*/i.test(line)).map(moneyOnLine).find(Boolean)||0;const named=lines.find(line=>/(?:^|\b)(?:store|toko|outlet|merchant|cabang)\s*[:\-]/i.test(line)),recipient=lines.find(line=>/(?:penerima|transfer ke|beneficiary)\s*[:\-]/i.test(line));let merchant=(recipient||named||'').replace(/^.*?(?:store|toko|outlet|merchant|cabang|penerima|transfer ke|beneficiary)\s*[:\-]?\s*/i,'').replace(/[|_~].*$/,'').trim();if(!merchant)merchant=lines.slice(0,10).find(line=>line.length>=3&&line.length<=45&&/[a-z]/i.test(line)&&!bad.test(line)&&!/\d{3,}/.test(line))||'';const productIndex=lines.findIndex(line=>/sales\s*receipt|detail\s*belanja|daftar\s*belanja/i.test(line)),product=lines.slice(Math.max(productIndex+1,0),productIndex>=0?productIndex+7:lines.length).find(line=>line.length>=4&&/[a-z]/i.test(line)&&!bad.test(line)&&!/(store|pos\s*id|cashier|bca|debit|kartu)/i.test(line)&&!/^\d[\d., x]+$/i.test(line))||'',description=product?`Pembelian ${product}${merchant?` di ${merchant}`:''}`:merchant?`Transaksi di ${merchant}`:'Transaksi dari hasil scan struk';return{amount,date:receiptDate(flat),merchant,category:receiptCategory(`${merchant}\n${product}\n${flat}`),description};};
   const receiptOcrImage=async file=>{const image=await new Promise((resolve,reject)=>{const img=new Image(),src=URL.createObjectURL(file);img.onload=()=>{URL.revokeObjectURL(src);resolve(img);};img.onerror=()=>{URL.revokeObjectURL(src);reject(new Error('Foto tidak dapat diproses untuk OCR.'));};img.src=src;});const scale=Math.min(1,2000/Math.max(image.width,image.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));const ctx=canvas.getContext('2d',{alpha:false});ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.filter='grayscale(1) contrast(1.7) brightness(1.12)';ctx.drawImage(image,0,0,canvas.width,canvas.height);return await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.94));};
-  document.addEventListener('change',async event=>{const input=event.target;if(!(input instanceof HTMLInputElement)||input.id!=='exProof'||!input.files?.[0])return;let file;try{file=await compactReceipt(input.files[0]);const files=new DataTransfer();files.items.add(file);input.files=files.files;}catch(error){receiptStatus(input,`<strong>Foto belum diproses</strong><span>${esc(error.message)}</span>`);return;}const preview=URL.createObjectURL(file);receiptStatus(input,`<div class="expense-ocr-preview"><img src="${preview}" alt="Pratinjau bukti pengeluaran"><div><strong>Memindai struk…</strong><span>Memperjelas tulisan struk lalu membaca toko, tanggal, produk, dan total pembayaran.</span></div></div>`);try{const OCR=await loadReceiptOcr(),ocrImage=await receiptOcrImage(file),result=await OCR.recognize(ocrImage,'eng+ind',{tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'}),raw=(result?.data?.text||'').trim(),found=parseReceipt(raw),modal=input.closest('.modal'),set=(selector,value)=>{const el=modal?.querySelector(selector);if(el&&value)el.value=value;};set('#exDate',found.date);set('#exCategory',found.category);set('#exMerchant',found.merchant);set('#exDesc',found.description);if(found.amount)set('#exAmount',found.amount);receiptStatus(input,`<div class="expense-ocr-preview"><img src="${preview}" alt="Pratinjau bukti pengeluaran"><div><strong>Form terisi dari hasil scan</strong><span>Periksa kembali sebelum disimpan. Hasil OCR dapat diedit bila foto kurang jelas.</span></div></div><details><summary>Lihat teks mentah hasil OCR</summary><pre>${esc(raw||'Teks tidak terbaca. Isi form secara manual.')}</pre></details>`);}catch(error){receiptStatus(input,`<div class="expense-ocr-preview"><img src="${preview}" alt="Pratinjau bukti pengeluaran"><div><strong>Foto siap disimpan</strong><span>OCR gagal: ${esc(error.message)}. Isi form secara manual, lalu simpan.</span></div></div>`);}});
+  const receiptScans=new WeakMap();
+  function releaseReceiptPreview(input){
+    const scan=receiptScans.get(input);
+    if(scan?.photo)URL.revokeObjectURL(scan.photo);
+    receiptScans.delete(input);
+  }
+  document.addEventListener('change',async event=>{
+    const input=event.target;
+    if(!(input instanceof HTMLInputElement)||input.id!=='exProof'||!input.files?.[0])return;
+    releaseReceiptPreview(input);
+    const scan={};
+    receiptScans.set(input,scan);
+    const isCurrent=()=>input.isConnected&&receiptScans.get(input)===scan;
+    const modal=input.closest('.modal'), value=selector=>modal.querySelector(selector).value;
+    const initialDate=value('#exDate'),initialCategory=value('#exCategory');
+    const updating=modal.dataset.expenseMode==='edit';
+    let file;
+    try{
+      file=await compactReceipt(input.files[0]);
+      if(!isCurrent())return;
+      const files=new DataTransfer();
+      files.items.add(file);
+      input.files=files.files;
+    }catch(error){
+      if(isCurrent())receiptStatus(input,`<strong>Foto belum diproses</strong><span>${esc(error.message)}</span>`);
+      return;
+    }
+    scan.photo=URL.createObjectURL(file);
+    const status=(title,message,details='')=>receiptStatus(input,`<div class="expense-ocr-preview"><img src="${scan.photo}" alt="Pratinjau bukti pengeluaran"><div><strong>${esc(title)}</strong><span>${esc(message)}</span></div></div>${details}`);
+    status('Memindai struk','Periksa saran sebelum menyimpan.');
+    try{
+      const OCR=await loadReceiptOcr();
+      if(!isCurrent())return;
+      const result=await OCR.recognize(await receiptOcrImage(file),'eng+ind',{tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+      if(!isCurrent())return;
+      const raw=(result?.data?.text||'').trim();
+      if(!raw){status('Foto siap disimpan','Teks tidak terbaca. Isi rincian secara manual.');return;}
+      const found=parseReceipt(raw);
+      const fill=(selector,suggestion)=>{
+        const field=modal.querySelector(selector);
+        if(suggestion&&!field.value.trim())field.value=suggestion;
+      };
+      fill('#exMerchant',found.merchant);
+      fill('#exDesc',found.description);
+      fill('#exAmount',found.amount);
+      if(!updating&&found.date&&value('#exDate')===initialDate)modal.querySelector('#exDate').value=found.date;
+      if(!updating&&found.category&&value('#exCategory')===initialCategory)modal.querySelector('#exCategory').value=found.category;
+      status('Hasil pembacaan struk','Periksa saran sebelum menyimpan.',`<details><summary>Lihat teks hasil OCR</summary><pre>${esc(raw)}</pre></details>`);
+    }catch(error){
+      if(isCurrent())status('Foto siap disimpan',`OCR gagal. ${error.message} Isi rincian secara manual.`);
+    }
+  });
   $('#expenseAdd').onclick=()=>modalExpense();$('#expenseMonth').onchange=()=>{expenseRange='all';$$('[data-expense-range]').forEach(x=>x.classList.toggle('active',x.dataset.expenseRange==='all'));drawExpenses();};$('#expenseSearch').oninput=drawExpenses;['expenseDateStart','expenseDateEnd'].forEach(id=>$('#'+id).onchange=()=>{expenseRange='custom';$$('[data-expense-range]').forEach(x=>x.classList.remove('active'));drawExpenses();});$$('[data-expense-range]').forEach(button=>button.onclick=()=>{expenseRange=button.dataset.expenseRange;$('#expenseDateStart').value='';$('#expenseDateEnd').value='';$$('[data-expense-range]').forEach(x=>x.classList.toggle('active',x===button));drawExpenses();});
-  document.addEventListener('click',async e=>{const edit=e.target.closest('[data-edit-expense]'),remove=e.target.closest('[data-delete-expense]');if(edit)return modalExpense(data.expenses.find(r=>r[0]===edit.dataset.editExpense));if(remove&&confirm('Hapus catatan ini?')){const i=data.expenses.findIndex(r=>r[0]===remove.dataset.deleteExpense),r=data.expenses[i];if(i>=0){data.expenses.splice(i,1);fetch(`/api/expenses/${encodeURIComponent(r[0])}/receipt`,{method:'DELETE'}).catch(()=>{});flush();drawExpenses();}return;}if(e.target.id==='expenseDeleteProofs'&&confirm('Hapus seluruh bukti transfer?')){await fetch('/api/expenses/receipts',{method:'DELETE'});data.expenses.forEach(r=>r[6]=false);flush();drawExpenses();}if(e.target.id==='expenseDeleteAll'&&confirm('Hapus seluruh catatan dan bukti?')){await fetch('/api/expenses/receipts',{method:'DELETE'});data.expenses=[];flush();drawExpenses();}});
+  document.addEventListener('click',async event=>{
+    const edit=event.target.closest('[data-edit-expense]');
+    if(edit){
+      const record=data.expenses.find(row=>row[0]===edit.dataset.editExpense);
+      if(record)modalExpense(record);
+      return;
+    }
+    const button=event.target.closest('[data-delete-expense],#expenseDeleteProofs,#expenseDeleteAll');
+    if(!button||button.disabled)return;
+    const recordId=button.dataset.deleteExpense;
+    const removeProofsOnly=button.id==='expenseDeleteProofs';
+    const question=recordId?'Hapus catatan ini?':removeProofsOnly?'Hapus seluruh bukti transfer?':'Hapus seluruh catatan dan bukti?';
+    if(!confirm(question))return;
+    button.disabled=true;
+    try{
+      if(removeProofsOnly){
+        await deleteExpenseProof('/api/expenses/receipts');
+        data.expenses.forEach(row=>row[6]=false);
+      }else{
+        data.expenses=recordId?data.expenses.filter(row=>row[0]!==recordId):[];
+      }
+      persist();
+      await window.opsSaveState();
+      if(!removeProofsOnly){
+        const endpoint=recordId?'/api/expenses/'+encodeURIComponent(recordId)+'/receipt':'/api/expenses/receipts';
+        await deleteExpenseProof(endpoint);
+      }
+      toast(removeProofsOnly?'Bukti pengeluaran dihapus.':'Catatan pengeluaran dihapus.');
+    }catch(error){toast(error.message||'Penghapusan pengeluaran gagal.');}
+    finally{button.disabled=false;drawExpenses();}
+  });
 
   let files=[],ready=false,program='',section='',active=null;
   const programOf=f=>f.path.split('/')[0]||'Materi umum',sectionOf=f=>f.path.split('/').slice(1,-1).join(' / ')||'Materi umum',aux=f=>['vtt','srt'].includes(f.type)||/\.(?:id|en)\.(?:md|txt)$/i.test(f.name),materials=()=>files.filter(f=>!aux(f)),programs=()=>[...new Set(materials().map(programOf))].sort(),course=()=>materials().filter(f=>programOf(f)===program),sections=()=>[...new Set(course().map(sectionOf))].sort();

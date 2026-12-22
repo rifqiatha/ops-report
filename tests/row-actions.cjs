@@ -16,7 +16,7 @@ async function run(){
     const errors=[];
     page.on('pageerror',err=>errors.push(err.stack));
     page.setDefaultTimeout(6000);
-    await page.goto(url);
+    await page.goto(url,{waitUntil:'domcontentloaded'});
     await page.evaluate(()=>window.opsDatabaseReady);
     if(await page.locator('#login').isVisible()){
       await page.fill('#password','admin123');
